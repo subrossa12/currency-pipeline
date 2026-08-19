@@ -27,26 +27,23 @@
 
       /* шапка */
       'hud.perSec': '{v} / сек',
-      'hud.stars': 'звёзды',
 
       /* карточка точки */
       'card.level': 'ур. {n}',
       'card.buy': 'Купить',
-      'card.manager': 'Менеджер',
       'card.managerOwned': 'Работает сам',
       'card.tapToStart': 'Нажми, чтобы готовить',
       'card.locked': 'Откроется после покупки предыдущей точки',
       'card.unlock': 'Открыть за {cost}',
       'card.nextSpeed': 'Ускорение ×2 на {n} ур.',
       'card.speedMax': 'Максимальная скорость',
-      'card.perCycle': '{v} за цикл',
+      'card.speedUp': '«{name}» ускорилась вдвое!',
 
       /* режим покупки */
       'buy.mode': 'Покупать:',
       'buy.max': 'макс',
 
       /* апгрейды */
-      'up.title': 'Апгрейды',
       'up.business': 'Доход «{name}» {mult}',
       'up.global': 'Доход всей сети {mult}',
       'up.empty': 'Пока нечего улучшать. Поднимай уровни точек — апгрейды откроются.',
@@ -55,7 +52,6 @@
       'up.soon': 'Скоро',
 
       /* бонусы за рекламу */
-      'ads.title': 'Бонусы',
       'ads.hint': 'Всё здесь — по желанию. Игра полностью проходится без рекламы.',
       'ads.watch': 'Смотреть рекламу',
       'ads.speed': 'Ускорение ×3 на 4 мин',
@@ -64,8 +60,6 @@
       'ads.cashDesc': 'Доход за 30 минут сразу: {v}',
       'ads.discount': 'Скидка 50%',
       'ads.discountDesc': 'Половина цены на следующую покупку',
-      'ads.cooldown': 'Готово через {t}',
-      'ads.active': 'Активно ещё {t}',
       'ads.needIncome': 'Нужен хоть какой-то доход в секунду',
       'ads.noAds': 'Реклама недоступна',
       'ads.failed': 'Реклама не загрузилась. Попробуй позже.',
@@ -89,7 +83,6 @@
       'prestige.soldTotal': 'Продано сетей',
       'prestige.ready': 'Сеть готова к продаже',
       'prestige.locked': 'Нужно заработать ещё {v}',
-      'prestige.progress': 'До престижа',
       'prestige.button': 'Продать сеть',
       'prestige.confirm': 'Точно продать? Все точки, менеджеры и апгрейды сбросятся.',
       'prestige.confirmYes': 'Да, продаём',
@@ -99,7 +92,6 @@
       'prestige.done': 'Сеть продана! Получено звёзд: {n}',
 
       /* магазин */
-      'shop.title': 'Магазин',
       'shop.unavailable': 'Магазин временно недоступен',
       'shop.owned': 'Куплено',
       'shop.buy': 'Купить',
@@ -136,14 +128,9 @@
 
       /* туториал */
       'tut.tap': 'Нажми на ларёк 👆',
-      'tut.buy': 'Купи уровень — доход вырастет',
       'tut.manager': 'Возьми менеджера — точка будет работать сама',
 
       /* прочее */
-      'common.close': 'Закрыть',
-      'common.ok': 'Понятно',
-      'common.free': 'Бесплатно',
-      'common.soon': 'Скоро',
       'title': 'Шаурма Империя',
       'loading': 'Разогреваем гриль…',
       'newBiz': 'Открыта новая точка: {name}!',
@@ -170,23 +157,20 @@
       'tab.shop': 'Shop',
 
       'hud.perSec': '{v} / sec',
-      'hud.stars': 'stars',
 
       'card.level': 'lvl {n}',
       'card.buy': 'Buy',
-      'card.manager': 'Manager',
       'card.managerOwned': 'Runs itself',
       'card.tapToStart': 'Tap to cook',
       'card.locked': 'Unlocks after you buy the previous spot',
       'card.unlock': 'Unlock for {cost}',
       'card.nextSpeed': '×2 speed at level {n}',
       'card.speedMax': 'Top speed reached',
-      'card.perCycle': '{v} per run',
+      'card.speedUp': '{name} is twice as fast now!',
 
       'buy.mode': 'Buy:',
       'buy.max': 'max',
 
-      'up.title': 'Upgrades',
       'up.business': '{name} income {mult}',
       'up.global': 'All income {mult}',
       'up.empty': 'Nothing to upgrade yet. Level up your spots to unlock upgrades.',
@@ -194,7 +178,6 @@
       'up.buy': 'Buy',
       'up.soon': 'Soon',
 
-      'ads.title': 'Bonuses',
       'ads.hint': 'Everything here is optional. The game is fully playable without ads.',
       'ads.watch': 'Watch ad',
       'ads.speed': '×3 speed for 4 min',
@@ -203,8 +186,6 @@
       'ads.cashDesc': '30 minutes of income at once: {v}',
       'ads.discount': '50% discount',
       'ads.discountDesc': 'Half price on your next purchase',
-      'ads.cooldown': 'Ready in {t}',
-      'ads.active': 'Active for {t}',
       'ads.needIncome': 'You need some income per second first',
       'ads.noAds': 'Ads are not available',
       'ads.failed': 'The ad failed to load. Try again later.',
@@ -225,7 +206,6 @@
       'prestige.soldTotal': 'Chains sold',
       'prestige.ready': 'Ready to sell',
       'prestige.locked': 'Earn {v} more',
-      'prestige.progress': 'To prestige',
       'prestige.button': 'Sell the chain',
       'prestige.confirm': 'Sell for real? All spots, managers and upgrades reset.',
       'prestige.confirmYes': 'Yes, sell it',
@@ -234,7 +214,6 @@
       'prestige.adBonusActive': '+20% bonus is active',
       'prestige.done': 'Chain sold! Stars earned: {n}',
 
-      'shop.title': 'Shop',
       'shop.unavailable': 'The shop is temporarily unavailable',
       'shop.owned': 'Owned',
       'shop.buy': 'Buy',
@@ -268,13 +247,8 @@
       'pause.body': 'The chain will wait.',
 
       'tut.tap': 'Tap the stall 👆',
-      'tut.buy': 'Buy a level — income goes up',
       'tut.manager': 'Hire a manager so the spot runs itself',
 
-      'common.close': 'Close',
-      'common.ok': 'Got it',
-      'common.free': 'Free',
-      'common.soon': 'Soon',
       'title': 'Shawarma Empire',
       'loading': 'Heating up the grill…',
       'newBiz': 'New spot unlocked: {name}!',

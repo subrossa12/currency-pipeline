@@ -101,12 +101,17 @@
     { id: 'shop', icon: '🛒', key: 'tab.shop' }
   ];
 
+  /* Магазин скрыт, пока каталог не пришёл из SDK. Состояние переживает
+     пересборку таббара при смене языка. */
+  var shopVisible = false;
+
   function buildTabbar() {
     els.tabbar.innerHTML = '';
     TABS.forEach(function (tab) {
       var b = el('button', 'tabbtn');
       b.type = 'button';
       b.dataset.tab = tab.id;
+      if (tab.id === 'shop') b.hidden = !shopVisible;
       b.appendChild(el('span', 'tabbtn__icon', tab.icon));
       b.appendChild(el('span', 'tabbtn__label', t(tab.key)));
       b.appendChild(el('span', 'tabbtn__dot'));
@@ -131,9 +136,10 @@
   }
 
   function setShopVisible(visible) {
+    shopVisible = !!visible;
     var btn = els.tabbar.querySelector('[data-tab="shop"]');
-    if (btn) btn.hidden = !visible;
-    if (!visible && currentTab === 'shop') setTab('biz');
+    if (btn) btn.hidden = !shopVisible;
+    if (!shopVisible && currentTab === 'shop') setTab('biz');
   }
 
   /* ---------------------------------------------------------------- *
@@ -337,10 +343,13 @@
         }
       }
 
-      /* значок ускорения на иконке */
+      /* значок ускорения на иконке: до какого уровня осталось разогнаться */
       var next = Economy.nextMilestone(biz.level);
-      var badge = owned ? (next ? String(next) : '★') : '';
+      var badge = owned ? (next ? ('⚡' + next) : '⚡max') : '';
       setText(c.badge, c.last, 'badge', badge);
+      if (badge) {
+        c.badge.title = next ? t('card.nextSpeed', { n: next }) : t('card.speedMax');
+      }
       if (owned && def) c.tapBtn.disabled = biz.hasManager;
     });
   }

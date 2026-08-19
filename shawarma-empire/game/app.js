@@ -257,12 +257,18 @@
     buyLevels: function (id, node) {
       var biz = Economy.getBusiness(state, id);
       var count = biz.level > 0 ? Economy.buyCount(state, biz) : 1;
+      var speedBefore = Economy.milestonesReached(biz.level);
       var res = Economy.buyLevels(state, id, count);
       if (!res) { Sound.denied(); return; }
 
       Sound.buy();
       UI.pulse(node);
       if (res.unlockedNew) onBusinessUnlocked(id);
+      /* порог скорости — главный «рывок» в идле, его надо заметить */
+      else if (Economy.milestonesReached(biz.level) > speedBefore) {
+        Sound.unlockBiz();
+        UI.toast('⚡ ' + t('card.speedUp', { name: t('biz.' + id) }));
+      }
       save();
     },
 

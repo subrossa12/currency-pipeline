@@ -321,6 +321,14 @@ async function run() {
   const enTab = await en.locator('.tabbtn[data-tab="biz"] .tabbtn__label').textContent();
   if (enTab.trim() !== 'Spots') fail('переключение на EN не сработало: ' + enTab);
   else ok('английская локализация включается');
+
+  /* без каталога из SDK магазин обязан оставаться скрытым, в том числе
+     после пересборки интерфейса при смене языка */
+  if (await en.locator('.tabbtn[data-tab="shop"]').isVisible()) {
+    fail('вкладка «Магазин» видна без каталога из SDK');
+  } else {
+    ok('магазин скрыт, пока Консоль не настроена');
+  }
   if (SHOTS) await en.screenshot({ path: path.join(SHOT_DIR, 'en.png') });
   if (enErr.length) enErr.slice(0, 3).forEach((e) => fail('EN консоль: ' + e));
   await en.close();
