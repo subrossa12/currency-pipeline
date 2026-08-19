@@ -179,7 +179,13 @@
       makeBig('+' + F.cash(res.amount))
     ];
 
-    if (res.capped) body.push(makeNote(t('offline.capped', { cap: F.duration(res.cap) })));
+    /* про магазин упоминаем, только если он реально доступен —
+       иначе текст ссылается на скрытую вкладку */
+    if (res.capped) {
+      var capKey = (Platform.paymentsReady && !state.purchases.offlineExtended)
+        ? 'offline.cappedShop' : 'offline.capped';
+      body.push(makeNote(t(capKey, { cap: F.duration(res.cap) })));
+    }
 
     var buttons = [{
       text: t('offline.claim'), cls: 'btn--primary', action: function () {
@@ -218,7 +224,12 @@
       });
     }
 
-    UI.showModal({ title: '🌙 ' + t('offline.title'), body: body, buttons: buttons });
+    UI.showModal({
+      title: '🌙 ' + t('offline.title'),
+      body: body,
+      buttons: buttons,
+      dismissible: false      // награду забирают кнопкой, а не кликом мимо
+    });
   }
 
   function makeText(s) {
@@ -276,7 +287,7 @@
       if (!Economy.buyManager(state, id)) { Sound.denied(); return; }
       Sound.buy();
       UI.pulse(node);
-      UI.toast(t('card.managerOwned') + ': ' + t('biz.' + id));
+      UI.toast('👤 ' + t('card.managerHired', { name: t('biz.' + id) }));
       save();
     },
 
@@ -349,6 +360,7 @@
     onTab: function () { /* зарезервировано под аналитику */ },
 
     adsAvailable: adsAvailable,
+    loadLeaderboard: function () { return Platform.loadLeaderboard(LEADERBOARD, 10); },
     shopProducts: shopProducts,
     purchase: purchase,
     restorePurchases: restorePurchases

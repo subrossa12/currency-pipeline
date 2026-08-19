@@ -78,17 +78,22 @@
       });
   }
 
+  /*
+   * Игра русскоязычная: русский — язык по умолчанию всегда, включая
+   * запуск без SDK. Английский включается только если платформа явно
+   * сообщила не русский язык (или игрок выбрал EN в настройках).
+   * Язык браузера намеренно не спрашиваем: на тестовой машине с
+   * английской локалью игра иначе показывалась бы англоязычной.
+   */
   function detectBrowserLang() {
-    var nav = root.navigator;
-    var l = (nav && (nav.language || nav.userLanguage) || 'ru').slice(0, 2).toLowerCase();
-    state.lang = (l === 'ru') ? 'ru' : 'en';
+    state.lang = 'ru';
   }
 
   function readEnvironment() {
     try {
       var l = ysdk.environment && ysdk.environment.i18n && ysdk.environment.i18n.lang;
       if (l) state.lang = (String(l).slice(0, 2).toLowerCase() === 'ru') ? 'ru' : 'en';
-    } catch (e) { /* остаётся язык браузера */ }
+    } catch (e) { /* остаётся русский */ }
   }
 
   function initPlayer() {
@@ -437,6 +442,35 @@
     } catch (e) { /* лидерборд может быть не заведён в Консоли */ }
   }
 
+  /*
+   * Таблица лидеров. Возвращает нормализованный список или null, если
+   * лидерборд не заведён в Консоли — тогда UI просто ничего не рисует.
+   */
+  function loadLeaderboard(name, limit) {
+    if (!leaderboards || typeof leaderboards.getLeaderboardEntries !== 'function') {
+      return Promise.resolve(null);
+    }
+    return leaderboards.getLeaderboardEntries(name, {
+      quantityTop: limit || 10,
+      includeUser: true,
+      quantityAround: 2
+    })
+      .then(function (res) {
+        if (!res || !res.entries) return null;
+        var mine = res.userRank || 0;
+        return res.entries.map(function (e) {
+          var p = e.player || {};
+          return {
+            rank: e.rank,
+            score: e.score,
+            name: p.publicName || '',
+            isUser: mine > 0 && e.rank === mine
+          };
+        });
+      })
+      .catch(function () { return null; });
+  }
+
   function canReview() {
     if (!ysdk || !ysdk.feedback || typeof ysdk.feedback.canReview !== 'function') return Promise.resolve(false);
     return ysdk.feedback.canReview()
@@ -473,6 +507,7 @@
     consumeAll: consumeAll,
     get paymentsReady() { return state.paymentsReady; },
     submitScore: submitScore,
+    loadLeaderboard: loadLeaderboard,
     canReview: canReview,
     requestReview: requestReview
   };

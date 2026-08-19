@@ -38,6 +38,14 @@ shawarma-empire/
     └── store-listing.md  тексты «Об игре» / «Как играть» и требования к арту
 ```
 
+## Язык
+
+Игра русскоязычная: **русский — язык по умолчанию всегда**, включая запуск
+без SDK. Английский включается только в двух случаях: платформа явно
+сообщила не русский язык (`ysdk.environment.i18n.lang`) или игрок сам выбрал
+EN в настройках. Язык браузера намеренно не спрашивается — иначе на машине
+с английской локалью игра открывалась бы англоязычной.
+
 ## Запуск и сборка
 
 ```sh
@@ -51,8 +59,13 @@ node tools/simulate.js 120 --csv # в csv, если хочется график
 node tools/smoke.js              # прогон в Chromium: консоль, вёрстка, механики
 node tools/smoke.js --shots      # плюс скриншоты в docs/shots/
 
-sh tools/build.sh                # build/shawarma-empire.zip для Консоли
+sh tools/build.sh                # проверка требований + build/shawarma-empire.zip
 ```
+
+`build.sh` перед упаковкой проверяет технические требования платформы —
+index.html в корне, латиница в именах файлов, вес распакованного билда,
+отсутствие внешних запросов, подключённый SDK и вызов `LoadingAPI.ready()`.
+Если что-то нарушено, архив не собирается.
 
 ## Баланс
 
@@ -83,10 +96,12 @@ sh tools/build.sh                # build/shawarma-empire.zip для Консол
 
 ## Что нужно проверить перед публикацией
 
-Документация Яндекса была недоступна из среды разработки, поэтому обёртка
-написана по известным сигнатурам SDK и защищена feature-detection: если метод
-называется иначе, игра не падает, а работает без этой функции. Перед сдачей
-сверь с https://yandex.ru/dev/games/doc/ru/sdk/sdk-about эти места в
+Сайт `yandex.ru` (и зеркала вроде habr и vc.ru) закрыт сетевой политикой
+среды разработки — открыть официальные страницы требований и SDK из неё не
+получилось. Поэтому обёртка написана по известным сигнатурам SDK и защищена
+feature-detection: если метод называется иначе, игра не падает, а работает
+без этой функции. Перед сдачей сверь с
+https://yandex.ru/dev/games/doc/ru/sdk/sdk-about эти места в
 `game/platform/platform.js`:
 
 | Что | Строка вызова |
@@ -98,7 +113,7 @@ sh tools/build.sh                # build/shawarma-empire.zip для Консол
 | Rewarded | `ysdk.adv.showRewardedVideo({ callbacks: { onOpen, onRewarded, onClose, onError } })` |
 | Interstitial | `ysdk.adv.showFullscreenAdv({ callbacks: { onClose(wasShown), onError } })` |
 | Покупки | `ysdk.getPayments({ signed: false })`, `getCatalog()`, `purchase({ id })`, `getPurchases()`, `consumePurchase(token)` |
-| Лидерборд | `ysdk.getLeaderboards()`, `setLeaderboardScore(name, score)` |
+| Лидерборд | `ysdk.getLeaderboards()`, `setLeaderboardScore(name, score)`, `getLeaderboardEntries(name, { quantityTop, includeUser, quantityAround })` |
 | Оценка | `ysdk.feedback.canReview()`, `requestReview()` |
 | Язык | `ysdk.environment.i18n.lang` |
 | Время | `ysdk.serverTime()` |

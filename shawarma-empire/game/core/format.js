@@ -41,6 +41,11 @@
     return money(n) + ' ₽';
   }
 
+  /* Свой паддинг вместо padStart: не полагаемся на свежесть вебвью. */
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
   /* «1:23» или «2 ч 15 мин» для длинных промежутков. */
   function duration(ms) {
     var sec = Math.max(0, Math.round(ms / 1000));
@@ -50,7 +55,7 @@
     if (h > 0) {
       return lang === 'ru' ? (h + ' ч ' + m + ' мин') : (h + 'h ' + m + 'm');
     }
-    if (m > 0) return m + ':' + String(s).padStart(2, '0');
+    if (m > 0) return m + ':' + pad2(s);
     return lang === 'ru' ? (s + ' с') : (s + 's');
   }
 
@@ -59,7 +64,7 @@
     var sec = Math.max(0, Math.ceil(ms / 1000));
     var m = Math.floor(sec / 60);
     var s = sec % 60;
-    return m + ':' + String(s).padStart(2, '0');
+    return m + ':' + pad2(s);
   }
 
   function multiplier(x) {

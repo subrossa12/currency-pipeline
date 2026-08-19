@@ -74,6 +74,10 @@
     });
     els.btnSettings.addEventListener('click', function () { openSettings(); });
     els.modal.addEventListener('click', function (e) {
+      /* окна с наградой закрываются только кнопкой: клик мимо не должен
+         съедать офлайн-доход */
+      var top = modalStack[modalStack.length - 1];
+      if (top && top.dismissible === false) return;
       if (e.target === els.modal) closeModal();
     });
   }
@@ -623,6 +627,8 @@
       go.addEventListener('click', confirmPrestige);
       box.appendChild(go);
     }
+
+    renderLeaderboard(box);
   }
 
   /* Множитель от звёзд по той же формуле, что и в экономике. */
@@ -631,6 +637,34 @@
     var p = SE.BALANCE.prestige;
     var e = p.starExponent;
     return 1 + ((e && e !== 1) ? Math.pow(stars, e) : stars) * p.bonusPerStar;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Лидерборд: рисуется только если он заведён в Консоли
+   * ---------------------------------------------------------------- */
+  var lbCache = { at: 0, rows: null, pending: false };
+
+  function renderLeaderboard(box) {
+    var now = Date.now();
+    if (!lbCache.pending && (now - lbCache.at > 60000)) {
+      lbCache.pending = true;
+      ctx.actions.loadLeaderboard().then(function (rows) {
+        lbCache = { at: Date.now(), rows: rows, pending: false };
+        if (currentTab === 'prestige') renderPrestige();
+      });
+    }
+    if (!lbCache.rows || !lbCache.rows.length) return;
+
+    var panel = el('div', 'panel');
+    panel.appendChild(el('h3', 'panel__title', '🏆 ' + t('lb.title')));
+    lbCache.rows.forEach(function (r) {
+      var row = el('div', 'statrow' + (r.isUser ? ' statrow--me' : ''));
+      row.appendChild(el('span', 'statrow__label', r.rank + '. ' + (r.name || t('lb.player'))));
+      row.appendChild(el('span', 'statrow__value', F.money(r.score)));
+      panel.appendChild(row);
+    });
+    panel.appendChild(el('p', 'note', t('lb.note')));
+    box.appendChild(panel);
   }
 
   function statRow(label, value) {

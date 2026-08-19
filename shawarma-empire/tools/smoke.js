@@ -165,6 +165,15 @@ async function richStateChecks(browser) {
     else ok('кнопка ×2 за рекламу на месте');
     if (SHOTS) await off.screenshot({ path: path.join(SHOT_DIR, 'offline.png') });
 
+    /* клик мимо окна не должен съесть награду */
+    await off.locator('#modal').click({ position: { x: 5, y: 5 } });
+    await off.waitForTimeout(200);
+    if (!(await off.locator('#modal').isVisible())) {
+      fail('окно офлайн-дохода закрылось кликом мимо — награда потеряна');
+    } else {
+      ok('окно офлайн-дохода не закрывается кликом мимо');
+    }
+
     const moneyBefore = (await off.locator('#money').textContent()).trim();
     await off.locator('.modal__buttons .btn').last().click();
     await off.waitForTimeout(300);
@@ -209,6 +218,14 @@ async function run() {
   await page.goto(GAME);
   await page.waitForSelector('#loader[hidden]', { state: 'attached', timeout: 8000 });
   ok('игра запустилась, заставка убрана');
+
+  /* Игра русскоязычная: локаль браузера здесь en-US, но интерфейс
+     обязан быть русским — язык берётся только из SDK либо из настроек. */
+  const ruTab = (await page.locator('.tabbtn[data-tab="biz"] .tabbtn__label').textContent()).trim();
+  const ruTitle = await page.title();
+  if (ruTab !== 'Точки') fail('интерфейс не на русском по умолчанию: ' + ruTab);
+  else if (ruTitle !== 'Шаурма Империя') fail('заголовок не на русском: ' + ruTitle);
+  else ok('интерфейс на русском по умолчанию при английской локали браузера');
 
   /* тап по первой точке: цикл длится секунду, поэтому и ждём столько же */
   const tap = page.locator('.card').first().locator('.card__tap');

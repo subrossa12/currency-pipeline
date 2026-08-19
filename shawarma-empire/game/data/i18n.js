@@ -32,19 +32,20 @@
       'card.level': 'ур. {n}',
       'card.buy': 'Купить',
       'card.managerOwned': 'Работает сам',
+      'card.managerHired': 'Менеджер нанят: «{name}»',
       'card.tapToStart': 'Нажми, чтобы готовить',
       'card.locked': 'Откроется после покупки предыдущей точки',
       'card.unlock': 'Открыть за {cost}',
       'card.nextSpeed': 'Ускорение ×2 на {n} ур.',
       'card.speedMax': 'Максимальная скорость',
-      'card.speedUp': '«{name}» ускорилась вдвое!',
+      'card.speedUp': 'Ускорение ×2: «{name}»',
 
       /* режим покупки */
       'buy.mode': 'Покупать:',
       'buy.max': 'макс',
 
       /* апгрейды */
-      'up.business': 'Доход «{name}» {mult}',
+      'up.business': '«{name}»: доход {mult}',
       'up.global': 'Доход всей сети {mult}',
       'up.empty': 'Пока нечего улучшать. Поднимай уровни точек — апгрейды откроются.',
       'up.locked': 'Откроется на {n} уровне точки «{name}»',
@@ -71,7 +72,8 @@
       'offline.claim': 'Забрать',
       /* на кнопке рекламы всегда написано, что это реклама и что за неё дают */
       'offline.claimX2': 'Смотреть рекламу: забрать ×2',
-      'offline.capped': 'Достигнут предел в {cap}. Расширить можно в магазине.',
+      'offline.capped': 'Достигнут предел в {cap}.',
+      'offline.cappedShop': 'Достигнут предел в {cap}. Расширить можно в магазине.',
 
       /* престиж */
       'prestige.title': 'Продать сеть',
@@ -90,6 +92,11 @@
       'prestige.adBonus': 'Смотреть рекламу: +20% звёзд',
       'prestige.adBonusActive': 'Бонус +20% активен',
       'prestige.done': 'Сеть продана! Получено звёзд: {n}',
+
+      /* лидерборд */
+      'lb.title': 'Лидеры по выручке',
+      'lb.player': 'Игрок',
+      'lb.note': 'Учитывается суммарная выручка за все продажи сети. Результат попадает в таблицу после входа в аккаунт Яндекса.',
 
       /* магазин */
       'shop.unavailable': 'Магазин временно недоступен',
@@ -161,6 +168,7 @@
       'card.level': 'lvl {n}',
       'card.buy': 'Buy',
       'card.managerOwned': 'Runs itself',
+      'card.managerHired': 'Manager hired: {name}',
       'card.tapToStart': 'Tap to cook',
       'card.locked': 'Unlocks after you buy the previous spot',
       'card.unlock': 'Unlock for {cost}',
@@ -195,7 +203,8 @@
       'offline.body': 'Your chain worked for {time} and earned',
       'offline.claim': 'Collect',
       'offline.claimX2': 'Watch ad: collect ×2',
-      'offline.capped': 'Capped at {cap}. You can extend it in the shop.',
+      'offline.capped': 'Capped at {cap}.',
+      'offline.cappedShop': 'Capped at {cap}. You can extend it in the shop.',
 
       'prestige.title': 'Sell the chain',
       'prestige.desc': 'You sell everything and start over — but stars stay forever and boost all income.',
@@ -213,6 +222,10 @@
       'prestige.adBonus': 'Watch ad: +20% stars',
       'prestige.adBonusActive': '+20% bonus is active',
       'prestige.done': 'Chain sold! Stars earned: {n}',
+
+      'lb.title': 'Top by revenue',
+      'lb.player': 'Player',
+      'lb.note': 'Total revenue across all chain sales. Sign in with a Yandex account to appear on the board.',
 
       'shop.unavailable': 'The shop is temporarily unavailable',
       'shop.owned': 'Owned',
