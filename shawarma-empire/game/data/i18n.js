@@ -34,11 +34,11 @@
       'card.managerOwned': 'Работает сам',
       'card.managerHired': 'Менеджер нанят: «{name}»',
       'card.tapToStart': 'Нажми, чтобы готовить',
-      'card.locked': 'Откроется после покупки предыдущей точки',
       'card.unlock': 'Открыть за {cost}',
       'card.nextSpeed': 'Ускорение ×2 на {n} ур.',
       'card.speedMax': 'Максимальная скорость',
       'card.speedUp': 'Ускорение ×2: «{name}»',
+      'card.nextUp': 'Дальше откроются',
 
       /* режим покупки */
       'buy.mode': 'Покупать:',
@@ -96,7 +96,9 @@
       /* лидерборд */
       'lb.title': 'Лидеры по выручке',
       'lb.player': 'Игрок',
-      'lb.note': 'Учитывается суммарная выручка за все продажи сети. Результат попадает в таблицу после входа в аккаунт Яндекса.',
+      'lb.note': 'Учитывается суммарная выручка за все продажи сети.',
+      'lb.authWhy': 'С аккаунтом Яндекса прогресс сохранится в облаке и будет доступен на любом устройстве, а ваш результат попадёт в таблицу.',
+      'lb.authBtn': 'Войти с Яндекс ID',
 
       /* магазин */
       'shop.unavailable': 'Магазин временно недоступен',
@@ -170,11 +172,11 @@
       'card.managerOwned': 'Runs itself',
       'card.managerHired': 'Manager hired: {name}',
       'card.tapToStart': 'Tap to cook',
-      'card.locked': 'Unlocks after you buy the previous spot',
       'card.unlock': 'Unlock for {cost}',
       'card.nextSpeed': '×2 speed at level {n}',
       'card.speedMax': 'Top speed reached',
       'card.speedUp': '{name} is twice as fast now!',
+      'card.nextUp': 'Coming up next',
 
       'buy.mode': 'Buy:',
       'buy.max': 'max',
@@ -225,7 +227,9 @@
 
       'lb.title': 'Top by revenue',
       'lb.player': 'Player',
-      'lb.note': 'Total revenue across all chain sales. Sign in with a Yandex account to appear on the board.',
+      'lb.note': 'Total revenue across all chain sales.',
+      'lb.authWhy': 'With a Yandex account your progress is stored in the cloud and available on any device, and your result joins the board.',
+      'lb.authBtn': 'Sign in with Yandex ID',
 
       'shop.unavailable': 'The shop is temporarily unavailable',
       'shop.owned': 'Owned',

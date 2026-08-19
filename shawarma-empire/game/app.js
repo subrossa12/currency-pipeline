@@ -142,6 +142,10 @@
     return paused || hidden || adPause;
   }
 
+  function num(v) {
+    return (typeof v === 'number' && isFinite(v)) ? v : 0;
+  }
+
   function onEarned(res) {
     /* всплывающие цифры только на активной вкладке и только для тапов */
     res.completed.forEach(function (c) {
@@ -361,6 +365,35 @@
 
     adsAvailable: adsAvailable,
     loadLeaderboard: function () { return Platform.loadLeaderboard(LEADERBOARD, 10); },
+    isGuest: function () { return Platform.isGuest(); },
+
+    requestAuth: function (done) {
+      Platform.requestAuth().then(function (authorized) {
+        if (!authorized) {
+          if (done) done(false);
+          return;
+        }
+        /*
+         * В облаке аккаунта уже может лежать более продвинутый прогресс
+         * с другого устройства — сначала смотрим туда и берём лучшее,
+         * и только потом пишем. Иначе вход затёр бы чужой прогресс
+         * прогрессом гостя (п. 1.13.3).
+         */
+        Platform.load().then(function (saved) {
+          if (saved && num(saved.lifetimeEarned) > state.lifetimeEarned) {
+            applySave(saved);
+            UI.rebuild();
+            if (pendingOffline > 0) {
+              showOffline(pendingOffline);
+              pendingOffline = 0;
+            }
+          }
+          save(true);
+          Platform.submitScore(LEADERBOARD, state.lifetimeEarned);
+          if (done) done(true);
+        });
+      });
+    },
     shopProducts: shopProducts,
     purchase: purchase,
     restorePurchases: restorePurchases
@@ -403,21 +436,32 @@
   /* ---------------------------------------------------------------- *
    * Магазин
    * ---------------------------------------------------------------- */
+  /*
+   * Список товаров строится по пересечению конфига и каталога из SDK:
+   * товар без цены в Консоли в игре не показывается вовсе (п. 1.13.6),
+   * а цена всегда приходит из SDK, а не из нашего кода (п. 1.13.2).
+   */
   function shopProducts() {
     if (!Platform.paymentsReady) return [];
     var session = state.flags.sessions || 1;
-    return SE.SHOP.products.filter(function (p) {
-      if (p.showFromSession && session < p.showFromSession) return false;
-      if (p.oncePerAccount && state.purchases[p.effect]) return false;
-      return true;
-    }).map(function (p) {
+    var out = [];
+
+    SE.SHOP.products.forEach(function (p) {
+      if (p.showFromSession && session < p.showFromSession) return;
+      if (p.oncePerAccount && state.purchases[p.effect]) return;
+
       var price = Platform.priceOf(p.id);
-      return {
+      if (!price) return;      // в Консоли товара нет или он неактивен
+
+      out.push({
         id: p.id, icon: p.icon, titleKey: p.titleKey, descKey: p.descKey,
-        price: price ? price.label : '',
+        priceValue: price.value,
+        priceLabel: price.label,
+        currencyImage: price.currencyImage,
         owned: !!(p.permanent && state.purchases[p.effect])
-      };
+      });
     });
+    return out;
   }
 
   function maybeShowShop() {
@@ -557,7 +601,25 @@
     });
 
     root.addEventListener('pagehide', function () { save(true); });
-    root.addEventListener('blur', function () { Platform.flush(); });
+
+    /*
+     * п. 1.3: звук останавливается при потере фокуса. Модерация проверяет
+     * и сворачивание окна браузера, а оно не везде даёт visibilitychange —
+     * поэтому глушим и по blur. Сам геймплей при этом не замораживаем:
+     * это идл, доход должен продолжать капать.
+     */
+    root.addEventListener('blur', function () {
+      Sound.suspend();
+      Platform.flush();
+    });
+
+    root.addEventListener('focus', function () {
+      if (!paused && !hidden && !adPause) Sound.resume();
+    });
+
+    /* п. 1.6.1.8 и 1.6.2.7: ни лонгтап, ни правая кнопка не должны
+       открывать контекстное меню поверх игрового поля */
+    doc.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
     /* периодический автосейв — страховка от закрытия без событий */
     root.setInterval(function () { save(); }, 15000);

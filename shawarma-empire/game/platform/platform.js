@@ -66,6 +66,7 @@
         /* платежи и лидерборды не критичны: подключаем молча */
         initPayments();
         initLeaderboards();
+        bindPlatformEvents();
         state.ready = true;
         return state;
       })
@@ -140,6 +141,27 @@
         .then(function (lb) { leaderboards = lb; })
         .catch(function () { leaderboards = null; });
     } catch (e) { leaderboards = null; }
+  }
+
+  /*
+   * п. 1.19.4: платформа сама может попросить поставить игру на паузу —
+   * например, когда показывает свою рекламу поверх. Реагируем так же,
+   * как на собственную рекламу: замораживаем игру и глушим звук.
+   */
+  function bindPlatformEvents() {
+    if (!ysdk || typeof ysdk.on !== 'function' || !ysdk.EVENT) return;
+    try {
+      if (ysdk.EVENT.GAME_API_PAUSE) {
+        ysdk.on(ysdk.EVENT.GAME_API_PAUSE, function () {
+          if (state.onPause) state.onPause();
+        });
+      }
+      if (ysdk.EVENT.GAME_API_RESUME) {
+        ysdk.on(ysdk.EVENT.GAME_API_RESUME, function () {
+          if (state.onResume) state.onResume();
+        });
+      }
+    } catch (e) { /* событий может не быть в текущей версии SDK */ }
   }
 
   /* Игра готова принимать ввод — обязательный вызов (п. 1.19.2). */
@@ -278,13 +300,20 @@
   /* ---------------------------------------------------------------- *
    * Реклама
    * ---------------------------------------------------------------- */
+  /*
+   * Показ рекламы прерывает геймплей — значит, по разделу «Геймплей»
+   * (п. 1.19.3) нужно закрыть разметку методом stop() и открыть заново
+   * после закрытия ролика.
+   */
   function pauseForAd() {
     adInProgress = true;
+    gameplayStop();
     if (state.onPause) { try { state.onPause(); } catch (e) { /* ignore */ } }
   }
 
   function resumeAfterAd() {
     adInProgress = false;
+    gameplayStart();
     if (state.onResume) { try { state.onResume(); } catch (e) { /* ignore */ } }
   }
 
@@ -388,17 +417,29 @@
     return state.catalog || [];
   }
 
+  /*
+   * Цена товара. По п. 1.13.2 и 1.13.4 стоимость показывается цифрами
+   * и с портальной валютой, причём и число, и иконка валюты берутся
+   * из SDK — своих значений мы не придумываем. Если товара нет в
+   * каталоге Консоли, возвращаем null: такой товар игре показывать
+   * нельзя (п. 1.13.6).
+   */
   function priceOf(id) {
     var found = null;
     (state.catalog || []).forEach(function (p) {
       if (p.id === id) found = p;
     });
     if (!found) return null;
+
+    var value = found.priceValue || '';
+    var label = found.price || '';
+    if (!value && !label) return null;
+
     return {
-      /* priceValue + валюта из SDK; строка priceLabel уже локализована */
-      label: found.price || found.priceValue || '',
+      value: String(value),
+      label: label,
       currencyImage: (typeof found.getPriceCurrencyImage === 'function')
-        ? found.getPriceCurrencyImage('small') : ''
+        ? found.getPriceCurrencyImage('medium') : ''
     };
   }
 
@@ -440,6 +481,31 @@
       if (v > 9e15) v = 9e15;
       leaderboards.setLeaderboardScore(name, v);
     } catch (e) { /* лидерборд может быть не заведён в Консоли */ }
+  }
+
+  /*
+   * Авторизация (п. 1.2 и 1.2.1). Игра полностью играбельна без неё:
+   * вход предлагается только кнопкой и только гостю, а UI рядом с
+   * кнопкой объясняет, что даёт аккаунт. Никаких сторонних сервисов —
+   * только Яндекс ID через SDK.
+   */
+  function isGuest() {
+    if (!state.isYandex || !player || typeof player.getMode !== 'function') return false;
+    try {
+      return player.getMode() === 'lite';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function requestAuth() {
+    if (!ysdk || !ysdk.auth || typeof ysdk.auth.openAuthDialog !== 'function') {
+      return Promise.resolve(false);
+    }
+    return ysdk.auth.openAuthDialog()
+      .then(function () { return initPlayer(); })
+      .then(function () { return !isGuest(); })
+      .catch(function () { return false; });   // игрок передумал — это нормально
   }
 
   /*
@@ -506,6 +572,8 @@
     purchase: purchase,
     consumeAll: consumeAll,
     get paymentsReady() { return state.paymentsReady; },
+    isGuest: isGuest,
+    requestAuth: requestAuth,
     submitScore: submitScore,
     loadLeaderboard: loadLeaderboard,
     canReview: canReview,

@@ -51,10 +51,17 @@ html, body {
   touch-action: manipulation;
 }
 
+/*
+ * Пары «обычное значение + var()» ниже — не дублирование, а фолбэк:
+ * в заявленной поддержке есть iOS 9.0, а CSS-переменные появились
+ * только в 9.3. Без первой строки там осталось бы чёрное на чёрном.
+ */
 body {
   position: fixed;
   inset: 0;
+  background-color: #17110d;
   background: radial-gradient(120% 90% at 50% 0%, #2a1d15 0%, var(--bg) 70%);
+  color: #f6ead9;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
@@ -88,21 +95,30 @@ button {
   width: 100%;
   height: 100%;
   max-width: 100vw;
+  background-color: #17110d;
   background: linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 100%);
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
   overflow: hidden;
 }
 
-/* Десктоп: держим вертикальный «телефон» и соотношение сторон не хуже 1:2 */
-@media (pointer: fine) and (min-width: 700px) {
+/*
+ * Десктоп (п. 1.6.2.1 и 1.6.2.2): поле обязано дотягиваться до края
+ * доступной области хотя бы по одной оси, и при этом длинная сторона
+ * не может превышать короткую больше чем вдвое.
+ *
+ * Ширина = половина высоты (с запасом 52vh, чтобы отношение вышло 1.92,
+ * а не ровно 2 — округление пикселей не должно выталкивать за предел).
+ * Высота ограничена 192vw: на узком и высоком окне поле упирается
+ * в края по горизонтали, и отношение снова остаётся в пределах.
+ */
+@media (pointer: fine) {
   .game {
-    width: 480px;
-    height: min(100vh, 940px);
-    max-height: 100vh;
-    border-radius: 22px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    border: 1px solid var(--line);
+    width: min(100vw, max(420px, 52vh));
+    height: min(100vh, 192vw);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -128,6 +144,7 @@ button {
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.3px;
+  color: #ffc978;
   color: var(--accent-2);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   white-space: nowrap;
@@ -209,7 +226,7 @@ button {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 10px 12px 14px;
+  padding: 8px 10px;
 }
 
 .screen[hidden] { display: none; }
@@ -217,23 +234,83 @@ button {
 /* ------------------------------------------------------------------ *
  * Карточка точки
  * ------------------------------------------------------------------ */
-.bizlist {
+/*
+ * Список точек тянется на всю высоту экрана: карточки делят её между
+ * собой, поэтому в начале игры (открыты две точки) они крупные, а когда
+ * открыты все девять — компактные, но всё ещё помещаются целиком.
+ */
+.screen--biz {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
+
+.bizlist {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /*
+   * safe center: пока точек мало, карточки вместе с анонсом стоят по
+   * центру экрана; когда открыты все девять и место кончилось, safe
+   * не даёт срезать верхнюю карточку. Браузеры без поддержки ключевого
+   * слова игнорируют правило целиком и выравнивают по началу — тоже
+   * безопасно.
+   */
+  justify-content: safe center;
+}
+
+/*
+ * Пока открыто мало точек, под списком остаётся пустое место — вместо
+ * дыры показываем, что откроется дальше. Как только точек становится
+ * много, анонс прячется и место отдаётся карточкам.
+ */
+/* Забирает всё свободное место под карточками, чтобы экран не выглядел
+   наполовину пустым, пока открыто мало точек. */
+.nextup {
+  flex: 0 0 auto;
+  min-height: 56px;
+  max-height: 200px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 200, 150, 0.2);
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.nextup__title {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+
+.nextup__list { color: var(--text); }
 
 .card {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
   border-radius: var(--radius);
+  background-color: #2b1f17;
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
-  min-height: 84px;
+  flex: 1 1 0;
+  min-height: 66px;
+  max-height: 104px;
 }
 
 .card.is-new {
@@ -244,8 +321,9 @@ button {
 .card__tap {
   position: relative;
   flex: 0 0 auto;
-  width: 62px;
-  height: 62px;
+  align-self: center;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background:
     radial-gradient(circle at 50% 35%, rgba(255, 200, 120, 0.22), rgba(0, 0, 0, 0) 65%),
@@ -271,7 +349,7 @@ button {
 }
 
 .card__icon {
-  font-size: 30px;
+  font-size: 25px;
   line-height: 1;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
 }
@@ -301,7 +379,8 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
 }
 
 .card__row {
@@ -325,10 +404,20 @@ button {
   font-size: 12px;
   font-weight: 700;
   color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.card__barrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .card__bar {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 20px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.35);
@@ -360,30 +449,7 @@ button {
   overflow: hidden;
 }
 
-.card__row--foot { gap: 6px; }
-
-/*
- * Заблокированная точка: тело карточки заменяется замком, а иконка
- * остаётся видимой (пусть игрок видит, что его ждёт дальше).
- * Именно замена, а не полупрозрачная накладка — иначе сквозь неё
- * просвечивают кнопки.
- */
-.card__lock {
-  display: none;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-dim);
-  font-size: 13px;
-  line-height: 1.3;
-}
-
-.card.is-locked .card__body { display: none; }
-.card.is-locked .card__lock { display: flex; }
-.card.is-locked { min-height: 68px; opacity: 0.75; }
-.card.is-locked .card__tap { pointer-events: none; border-color: var(--line); }
-.card.is-locked .card__icon { filter: grayscale(0.9) brightness(0.7); }
-.card__lockicon { font-size: 16px; flex: 0 0 auto; }
+.card__name { font-size: 14px; }
 
 /* ------------------------------------------------------------------ *
  * Кнопки
@@ -396,6 +462,7 @@ button {
   min-height: 40px;
   padding: 8px 12px;
   border-radius: 11px;
+  background-color: #ff9f45;
   background: linear-gradient(180deg, var(--accent), #e07a26);
   color: #2b1508;
   font-size: 14px;
@@ -413,25 +480,44 @@ button {
   box-shadow: none;
 }
 
-.btn--buy {
-  flex: 1 1 auto;
+/* Кнопки в карточке — вертикальные, во всю её высоту: крупная цель
+   для пальца при небольшой высоте самой карточки. */
+.card > .btn--buy {
+  flex: 0 0 auto;
+  width: 100px;
   flex-direction: column;
   gap: 0;
   line-height: 1.15;
-  padding: 6px 10px;
+  padding: 4px 6px;
+  min-height: 0;
 }
 
 .btn__title { font-size: 13px; }
 .btn__cost { font-size: 12px; font-weight: 700; opacity: 0.85; }
 
-.btn--mgr {
+.card > .btn--mgr {
   flex: 0 0 auto;
+  width: 56px;
   flex-direction: column;
   gap: 0;
   line-height: 1.15;
-  padding: 6px 10px;
+  padding: 4px 4px;
+  min-height: 0;
   background: linear-gradient(180deg, #7a6bd8, #5b4cb8);
   color: #fff;
+}
+
+.card > .btn--mgr .btn__title { font-size: 17px; }
+.card > .btn--mgr .btn__cost { font-size: 10px; }
+
+/* Узкие экраны: ужимаем всё, чтобы название не схлопывалось */
+@media (max-width: 360px) {
+  .card { gap: 6px; padding: 6px; }
+  .card__tap { width: 44px; height: 44px; }
+  .card__icon { font-size: 22px; }
+  .card > .btn--buy { width: 88px; }
+  .card > .btn--mgr { width: 48px; }
+  .card__name { font-size: 13px; }
 }
 
 .btn--primary { background: linear-gradient(180deg, var(--accent), #e07a26); }
@@ -461,6 +547,10 @@ button {
 
 .btn--small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 
+/* цена товара: число и иконка портальной валюты из SDK */
+.btn--price { gap: 4px; }
+.btn__currency { width: 16px; height: 16px; display: block; }
+
 /* ------------------------------------------------------------------ *
  * Режим покупки
  * ------------------------------------------------------------------ */
@@ -469,7 +559,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-top: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.25);
 }
@@ -484,7 +574,7 @@ button {
 
 .buymode__btn {
   flex: 1 1 auto;
-  min-height: 34px;
+  min-height: 32px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--line);
@@ -514,7 +604,7 @@ button {
 .tabbtn {
   position: relative;
   flex: 1 1 0;
-  min-height: 56px;
+  min-height: 52px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -563,7 +653,9 @@ button {
   align-items: center;
   gap: 10px;
   padding: 10px;
+  border-radius: 14px;
   border-radius: var(--radius);
+  background-color: #2b1f17;
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line);
   min-height: 66px;
@@ -599,7 +691,9 @@ button {
  * ------------------------------------------------------------------ */
 .panel {
   padding: 12px;
+  border-radius: 14px;
   border-radius: var(--radius);
+  background-color: #2b1f17;
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line);
 }
@@ -837,13 +931,39 @@ button {
   }
 }
 
-/* Очень низкие окна: ужимаем шапку, чтобы ничего не обрезалось */
-@media (max-height: 560px) {
+/*
+ * Плотность под высоту экрана. Задача одна: девять точек должны помещаться
+ * на главный экран целиком, без прокрутки (п. 1.10.4). Чем ниже экран,
+ * тем компактнее карточки и служебные полосы.
+ */
+@media (max-height: 820px) {
+  .bizlist { gap: 4px; }
+  .card { min-height: 56px; max-height: 92px; padding: 6px; }
+  .card__tap { width: 44px; height: 44px; }
+  .card__icon { font-size: 22px; }
   .hud { padding: 8px 12px 6px; }
-  .hud__value { font-size: 21px; }
-  .card { min-height: 74px; }
-  .card__tap { width: 54px; height: 54px; }
-  .card__icon { font-size: 26px; }
-  .tabbtn { min-height: 48px; }
+  .hud__value { font-size: 22px; }
+  .tabbtn { min-height: 46px; }
+  .buymode { padding: 4px 10px; }
+  .buymode__btn { min-height: 30px; }
+}
+
+@media (max-height: 680px) {
+  .bizlist { gap: 3px; }
+  .card { min-height: 44px; max-height: 76px; padding: 4px; gap: 6px; }
+  .card__tap { width: 36px; height: 36px; }
+  .card__icon { font-size: 18px; }
+  .card__name { font-size: 12px; }
+  .card__level { font-size: 11px; }
+  .card__bar { height: 15px; }
+  .card__badge { min-width: 16px; height: 16px; line-height: 14px; font-size: 9px; }
+  .hud { padding: 6px 10px 4px; }
+  .hud__value { font-size: 19px; }
+  .hud__rate { font-size: 11px; }
+  .iconbtn { width: 34px; height: 34px; font-size: 16px; }
+  .tabbtn { min-height: 42px; }
+  .tabbtn__icon { font-size: 16px; }
   .tabbtn__label { font-size: 9px; }
+  .buymode__btn { min-height: 28px; font-size: 12px; }
+  .screen { padding: 6px 8px; }
 }

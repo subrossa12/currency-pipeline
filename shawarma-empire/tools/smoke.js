@@ -23,7 +23,9 @@ const SIZES = [
   { name: 'phone-small', width: 320, height: 568 },
   { name: 'phone-landscape', width: 844, height: 390 },
   { name: 'desktop', width: 1440, height: 900 },
-  { name: 'desktop-tall', width: 900, height: 1400 }
+  { name: 'desktop-tall', width: 900, height: 1400 },
+  { name: 'desktop-narrow', width: 760, height: 1000 },
+  { name: 'desktop-wide', width: 1920, height: 1080 }
 ];
 
 const problems = [];
@@ -31,7 +33,16 @@ function fail(msg) { problems.push(msg); console.log('  ✗ ' + msg); }
 function ok(msg) { console.log('  ✓ ' + msg); }
 
 async function makePage(browser, size) {
-  const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });
+  /*
+   * Телефонные размеры эмулируем с тачем: иначе Chromium репортит
+   * pointer: fine, срабатывают десктопные правила вёрстки и мы меряем
+   * совсем не то, что увидит игрок на телефоне.
+   */
+  const page = await browser.newPage({
+    viewport: { width: size.width, height: size.height },
+    hasTouch: /^phone/.test(size.name),
+    isMobile: /^phone/.test(size.name)
+  });
   const errors = [];
   /* Локально нет только /sdk.js — на платформе он есть, это ожидаемо.
      Фильтруем по URL из location(), в тексте сообщения адреса нет. */
@@ -71,9 +82,11 @@ async function checkOverflow(page, size) {
  * Сейв «на 45-й минуте»: 7 точек, менеджеры, апгрейды, один престиж.
  * Заодно проверяет Economy.migrate на реальной структуре.
  */
-function richSave(ageMs) {
+function richSave(ageMs, allOpen) {
   const now = Date.now() - (ageMs || 0);
-  const lv = { stall: 128, cafe: 74, bakery: 63, pizzeria: 51, sushi: 38, burger: 22, restaurant: 7 };
+  const lv = allOpen
+    ? { stall: 210, cafe: 120, bakery: 105, pizzeria: 96, sushi: 84, burger: 71, restaurant: 58, foodcourt: 44, network: 27 }
+    : { stall: 128, cafe: 74, bakery: 63, pizzeria: 51, sushi: 38, burger: 22, restaurant: 7 };
   const ids = ['stall', 'cafe', 'bakery', 'pizzeria', 'sushi', 'burger', 'restaurant', 'foodcourt', 'network'];
   return {
     v: 1,
@@ -88,7 +101,7 @@ function richSave(ageMs) {
     businesses: ids.map((id) => ({
       id,
       level: lv[id] || 0,
-      hasManager: ['stall', 'cafe', 'bakery', 'pizzeria', 'sushi'].indexOf(id) >= 0,
+      hasManager: allOpen || ['stall', 'cafe', 'bakery', 'pizzeria', 'sushi'].indexOf(id) >= 0,
       progressMs: 0,
       running: true,
       upgrades: (lv[id] || 0) >= 50
@@ -207,6 +220,69 @@ async function richStateChecks(browser) {
   await off.close();
 }
 
+/*
+ * п. 1.10.4: основной игровой экран не требует прокрутки — все нужные
+ * элементы видны сразу. Худший случай: открыты все девять точек.
+ */
+async function noScrollChecks(browser) {
+  const sizes = [
+    { name: 'phone-portrait', width: 390, height: 844 },
+    { name: 'phone-tall', width: 412, height: 915 },
+    { name: 'phone-compact', width: 360, height: 740 }
+  ];
+
+  for (const size of sizes) {
+    const { page, errors } = await openWithSave(browser, richSave(0, true), size);
+    await page.waitForTimeout(700);
+
+    const res = await page.evaluate(() => {
+      const screen = document.getElementById('tab-biz');
+      const list = document.getElementById('bizList');
+      const visible = Array.prototype.filter.call(
+        document.querySelectorAll('.card'), (c) => c.offsetParent !== null
+      ).length;
+      return {
+        visible,
+        needsScroll: screen.scrollHeight > screen.clientHeight + 1,
+        overflow: list.scrollHeight - screen.clientHeight
+      };
+    });
+
+    if (res.visible !== 9) {
+      fail(`${size.name}: показано ${res.visible} точек из 9`);
+    } else if (res.needsScroll) {
+      fail(`${size.name}: главный экран требует прокрутки (не влезает ${res.overflow}px)`);
+    } else {
+      ok(`${size.name}: все 9 точек видны без прокрутки`);
+    }
+
+    if (errors.length) errors.slice(0, 3).forEach((e) => fail(`${size.name} консоль: ${e}`));
+    if (SHOTS && size.name === 'phone-portrait') {
+      await page.screenshot({ path: path.join(SHOT_DIR, 'all-open.png') });
+    }
+    await page.close();
+  }
+
+  /* в начале игры видны только открытая точка и следующая как цель */
+  const { page: fresh } = await makePage(browser, sizes[0]);
+  await fresh.addInitScript(() => { try { localStorage.clear(); } catch (e) { /* ignore */ } });
+  await fresh.goto(GAME);
+  await fresh.waitForSelector('#loader[hidden]', { state: 'attached', timeout: 8000 });
+  await fresh.waitForTimeout(500);
+  const startCards = await fresh.locator('.card:visible').count();
+  if (startCards !== 2) fail(`в начале игры видно ${startCards} карточек, ожидалось 2`);
+  else ok('в начале игры видны только ларёк и следующая точка');
+
+  /* свободное место занимает анонс — экран не выглядит пустым (п. 1.15) */
+  if (!(await fresh.locator('#nextUp').isVisible())) {
+    fail('анонс следующих точек не показан при двух открытых');
+  } else {
+    const names = (await fresh.locator('.nextup__list').textContent()).trim();
+    ok('свободное место занял анонс: ' + names);
+  }
+  await fresh.close();
+}
+
 async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/pw-browsers/chromium',
@@ -309,13 +385,19 @@ async function run() {
     if (res.bad.length) fail(`${size.name}: элементы вылезают — ${res.bad.join(', ')}`);
     if (!res.scrollX && !res.bad.length) ok(`${size.name}: вёрстка в порядке`);
 
-    /* соотношение сторон активного поля */
+    /* п. 1.6.2.2: соотношение сторон активного поля не хуже 1:2
+       п. 1.6.2.1: поле дотягивается до края хотя бы по одной оси */
     const box = await p.locator('#game').boundingBox();
     const ratio = Math.max(box.width, box.height) / Math.min(box.width, box.height);
-    if (size.name.startsWith('desktop') && ratio > 2.001) {
-      fail(`${size.name}: поле ${Math.round(box.width)}×${Math.round(box.height)}, соотношение ${ratio.toFixed(2)} > 2`);
-    } else if (size.name.startsWith('desktop')) {
-      ok(`${size.name}: поле ${Math.round(box.width)}×${Math.round(box.height)}, соотношение ${ratio.toFixed(2)}`);
+    const touchesEdge = box.width >= size.width - 1 || box.height >= size.height - 1;
+    if (size.name.startsWith('desktop')) {
+      if (ratio > 2.001) {
+        fail(`${size.name}: поле ${Math.round(box.width)}×${Math.round(box.height)}, соотношение ${ratio.toFixed(2)} > 2`);
+      } else if (!touchesEdge) {
+        fail(`${size.name}: поле ${Math.round(box.width)}×${Math.round(box.height)} не дотягивается до края окна ${size.width}×${size.height}`);
+      } else {
+        ok(`${size.name}: поле ${Math.round(box.width)}×${Math.round(box.height)}, соотношение ${ratio.toFixed(2)}, до края дотянуто`);
+      }
     }
 
     if (errs.length) errs.slice(0, 3).forEach((e) => fail(`${size.name} консоль: ${e}`));
@@ -352,6 +434,9 @@ async function run() {
 
   console.log('\n== 4. Развитая сеть, офлайн-доход и престиж ==');
   await richStateChecks(browser);
+
+  console.log('\n== 5. Главный экран без прокрутки (п. 1.10.4) ==');
+  await noScrollChecks(browser);
 
   await browser.close();
 

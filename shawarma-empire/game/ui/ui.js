@@ -47,6 +47,7 @@
       btnSettings: $('btnSettings'),
       boostBar: $('boostBar'),
       bizList: $('bizList'),
+      nextUp: $('nextUp'),
       upList: $('upList'),
       adsList: $('adsList'),
       prestigeBox: $('prestigeBox'),
@@ -178,6 +179,7 @@
    * ---------------------------------------------------------------- */
   function buildBusinessCards() {
     els.bizList.innerHTML = '';
+    lastNextUp = null;
     cards = {};
     var st = ctx.getState();
 
@@ -202,17 +204,20 @@
 
       var top = el('div', 'card__row');
       var name = el('span', 'card__name', t('biz.' + biz.id));
-      var level = el('span', 'card__level', '');
       top.appendChild(name);
-      top.appendChild(level);
 
+      /* уровень — во второй строке рядом с полосой: иначе длинные
+         названия вроде «Ларёк с шаурмой» обрезаются многоточием */
+      var barRow = el('div', 'card__barrow');
       var bar = el('div', 'card__bar');
       var fill = el('div', 'card__fill');
       var barText = el('span', 'card__bartext', '');
       bar.appendChild(fill);
       bar.appendChild(barText);
+      var level = el('span', 'card__level', '');
+      barRow.appendChild(bar);
+      barRow.appendChild(level);
 
-      var foot = el('div', 'card__row card__row--foot');
       var buyBtn = el('button', 'btn btn--buy');
       buyBtn.type = 'button';
       var buyTitle = el('span', 'btn__title', t('card.buy'));
@@ -229,21 +234,15 @@
       mgrBtn.appendChild(mgrCost);
       mgrBtn.addEventListener('click', function () { ctx.actions.buyManager(biz.id, mgrBtn); });
 
-      foot.appendChild(buyBtn);
-      foot.appendChild(mgrBtn);
-
       body.appendChild(top);
-      body.appendChild(bar);
-      body.appendChild(foot);
+      body.appendChild(barRow);
 
-      var lock = el('div', 'card__lock');
-      lock.appendChild(el('span', 'card__lockicon', '🔒'));
-      var lockText = el('span', 'card__locktext', '');
-      lock.appendChild(lockText);
-
+      /* кнопки сбоку, а не под полосой: так карточка ниже и все девять
+         точек помещаются на экран без прокрутки (п. 1.10.4) */
       card.appendChild(tapBtn);
       card.appendChild(body);
-      card.appendChild(lock);
+      card.appendChild(buyBtn);
+      card.appendChild(mgrBtn);
       els.bizList.appendChild(card);
 
       cards[biz.id] = {
@@ -251,10 +250,12 @@
         name: name, level: level, fill: fill, barText: barText,
         buyBtn: buyBtn, buyTitle: buyTitle, buyCost: buyCost,
         mgrBtn: mgrBtn, mgrTitle: mgrTitle, mgrCost: mgrCost,
-        lock: lock, lockText: lockText,
         last: {}
       };
     });
+
+    /* анонс живёт внутри списка и должен пережить его пересборку */
+    els.bizList.appendChild(els.nextUp);
   }
 
   function setText(node, cacheObj, key, value) {
@@ -281,8 +282,40 @@
     });
   }
 
+  /* Сколько ещё не открытых точек показывать в анонсе под списком. */
+  var NEXT_UP_MAX = 4;
+  /* При скольких карточках на экране анонс ещё помещается. */
+  var NEXT_UP_UNTIL = 5;
+
+  function updateNextUp(st, visibleCards) {
+    var show = visibleCards > 0 && visibleCards <= NEXT_UP_UNTIL;
+    var names = [];
+    if (show) {
+      st.businesses.forEach(function (biz) {
+        if (names.length >= NEXT_UP_MAX) return;
+        if (Economy.isUnlocked(st, biz.id)) return;
+        names.push(Economy.getDef(biz.id).icon + ' ' + t('biz.' + biz.id));
+      });
+    }
+    var text = names.join('   ·   ');
+    if (lastNextUp === text) return;
+    lastNextUp = text;
+
+    if (!text) {
+      els.nextUp.hidden = true;
+      return;
+    }
+    els.nextUp.innerHTML = '';
+    els.nextUp.appendChild(el('span', 'nextup__title', t('card.nextUp')));
+    els.nextUp.appendChild(el('span', 'nextup__list', text));
+    els.nextUp.hidden = false;
+  }
+
+  var lastNextUp = null;
+
   function updateBusinessCards() {
     var st = ctx.getState();
+    var visibleCards = 0;
 
     st.businesses.forEach(function (biz) {
       var c = cards[biz.id];
@@ -291,17 +324,21 @@
       var unlocked = Economy.isUnlocked(st, biz.id);
       var owned = biz.level > 0;
 
-      /* заблокированная точка: показываем только замок */
+      /*
+       * Ещё не открытые точки не показываем вовсе: на главном экране
+       * должно быть видно только то, с чем игрок может что-то сделать
+       * (п. 1.10.4). Следующая по очереди точка видна как цель — её
+       * уже можно купить.
+       */
       if (!unlocked) {
-        if (!c.last.locked) {
-          c.root.classList.add('is-locked');
-          c.lockText.textContent = t('card.locked');
+        if (c.last.locked !== true) {
+          c.root.hidden = true;
           c.last.locked = true;
         }
         return;
       }
       if (c.last.locked !== false) {
-        c.root.classList.remove('is-locked');
+        c.root.hidden = false;
         c.last.locked = false;
       }
 
@@ -347,6 +384,8 @@
         }
       }
 
+      visibleCards++;
+
       /* значок ускорения на иконке: до какого уровня осталось разогнаться */
       var next = Economy.nextMilestone(biz.level);
       var badge = owned ? (next ? ('⚡' + next) : '⚡max') : '';
@@ -356,6 +395,8 @@
       }
       if (owned && def) c.tapBtn.disabled = biz.hasManager;
     });
+
+    updateNextUp(st, visibleCards);
   }
 
   /* ---------------------------------------------------------------- *
@@ -664,6 +705,24 @@
       panel.appendChild(row);
     });
     panel.appendChild(el('p', 'note', t('lb.note')));
+
+    /*
+     * Предложение войти показываем только гостю и только как кнопку,
+     * рядом — что именно даёт аккаунт (п. 1.2.1). Отказаться можно
+     * просто не нажимая: игра от этого никак не ограничена.
+     */
+    if (ctx.actions.isGuest()) {
+      panel.appendChild(el('p', 'note', t('lb.authWhy')));
+      var auth = el('button', 'btn btn--primary btn--wide', t('lb.authBtn'));
+      auth.type = 'button';
+      auth.addEventListener('click', function () {
+        ctx.actions.requestAuth(function () {
+          lbCache = { at: 0, rows: null, pending: false };
+          renderPrestige();
+        });
+      });
+      panel.appendChild(auth);
+    }
     box.appendChild(panel);
   }
 
@@ -720,10 +779,22 @@
       if (p.owned) {
         row.appendChild(el('span', 'row__tag', t('shop.owned')));
       } else {
-        var btn = el('button', 'btn btn--primary');
+        var btn = el('button', 'btn btn--primary btn--price');
         btn.type = 'button';
-        /* цена и валюта приходят из SDK (п. 1.13.2) */
-        btn.textContent = p.price || t('shop.buy');
+        /* стоимость цифрами + иконка портальной валюты из SDK
+           (п. 1.13.2 и 1.13.4) */
+        if (p.priceValue) {
+          btn.appendChild(el('span', 'btn__title', p.priceValue));
+          if (p.currencyImage) {
+            var img = doc.createElement('img');
+            img.className = 'btn__currency';
+            img.src = p.currencyImage;
+            img.alt = '';
+            btn.appendChild(img);
+          }
+        } else {
+          btn.appendChild(el('span', 'btn__title', p.priceLabel));
+        }
         btn.addEventListener('click', function () { ctx.actions.purchase(p.id, btn); });
         row.appendChild(btn);
       }
