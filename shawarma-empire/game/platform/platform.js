@@ -19,6 +19,7 @@
   var player = null;
   var payments = null;
   var leaderboards = null;
+  var safeStorage = null;
 
   var state = {
     ready: false,
@@ -46,6 +47,7 @@
     options = options || {};
     state.onPause = options.onPause || null;
     state.onResume = options.onResume || null;
+    state.onAccountChanged = options.onAccountChanged || null;
 
     detectBrowserLang();
 
@@ -60,7 +62,7 @@
         ysdk = sdk;
         state.isYandex = true;
         readEnvironment();
-        return initPlayer();
+        return initStorage().then(initPlayer);
       })
       .then(function () {
         /* платежи и лидерборды не критичны: подключаем молча */
@@ -99,8 +101,7 @@
 
   function initPlayer() {
     if (!ysdk || typeof ysdk.getPlayer !== 'function') return Promise.resolve();
-    /* scopes: false — не просим личные данные, гость играет без авторизации */
-    return ysdk.getPlayer({ scopes: false })
+    return ysdk.getPlayer()
       .then(function (p) {
         player = p;
         state.cloudSave = !!(p && typeof p.setData === 'function' && typeof p.getData === 'function');
@@ -109,6 +110,24 @@
         player = null;
         state.cloudSave = false;
       });
+  }
+
+  /*
+   * Хранилище для локальных сохранений. На iOS localStorage может
+   * сбрасываться, поэтому SDK отдаёт устойчивый safeStorage с тем же
+   * интерфейсом. Для игр, загруженных архивом, SDK подменяет localStorage
+   * сам, но явный вызов ничего не стоит и страхует на случай перехода
+   * на собственный домен.
+   */
+  function initStorage() {
+    if (!ysdk || typeof ysdk.getStorage !== 'function') return Promise.resolve();
+    return ysdk.getStorage()
+      .then(function (s) { if (s) safeStorage = s; })
+      .catch(function () { /* остаётся обычный localStorage */ });
+  }
+
+  function storage() {
+    return safeStorage || root.localStorage;
   }
 
   function initPayments() {
@@ -122,8 +141,8 @@
         .then(function (catalog) {
           state.catalog = catalog || [];
           state.paymentsReady = state.catalog.length > 0;
-          /* незакрытые покупки консумируем при старте (п. 1.13.1) */
-          return consumeAll();
+          /* необработанные покупки разбирает app.js: только он знает,
+             какой товар расходуемый, а какой постоянный (п. 1.13.1) */
         })
         .catch(function () {
           payments = null;
@@ -134,8 +153,18 @@
     }
   }
 
+  /*
+   * Актуальный путь — ysdk.leaderboards. Инициализация через
+   * ysdk.getLeaderboards() в документации помечена как устаревшая,
+   * поэтому она осталась только запасным вариантом.
+   */
   function initLeaderboards() {
-    if (!ysdk || typeof ysdk.getLeaderboards !== 'function') return;
+    if (!ysdk) return;
+    if (ysdk.leaderboards) {
+      leaderboards = ysdk.leaderboards;
+      return;
+    }
+    if (typeof ysdk.getLeaderboards !== 'function') return;
     try {
       ysdk.getLeaderboards()
         .then(function (lb) { leaderboards = lb; })
@@ -143,25 +172,52 @@
     } catch (e) { leaderboards = null; }
   }
 
+  /* Часть методов лидерборда требует авторизации — спрашиваем платформу. */
+  function methodAvailable(name) {
+    if (!ysdk || typeof ysdk.isAvailableMethod !== 'function') return Promise.resolve(true);
+    try {
+      return ysdk.isAvailableMethod(name)
+        .then(function (v) { return !!v; })
+        .catch(function () { return false; });
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+
   /*
-   * п. 1.19.4: платформа сама может попросить поставить игру на паузу —
-   * например, когда показывает свою рекламу поверх. Реагируем так же,
-   * как на собственную рекламу: замораживаем игру и глушим звук.
+   * п. 1.19.4. Имена событий паузы — обычные строки, а не значения из
+   * ysdk.EVENTS (там лежат только EXIT, HISTORY_BACK и диалог выбора
+   * аккаунта). Это критично: платформа сама показывает полноэкранную
+   * рекламу на старте каждой игры, и у неё нет колбэков — узнать о ней
+   * можно только из game_api_pause.
    */
   function bindPlatformEvents() {
-    if (!ysdk || typeof ysdk.on !== 'function' || !ysdk.EVENT) return;
+    if (!ysdk || typeof ysdk.on !== 'function') return;
+
     try {
-      if (ysdk.EVENT.GAME_API_PAUSE) {
-        ysdk.on(ysdk.EVENT.GAME_API_PAUSE, function () {
-          if (state.onPause) state.onPause();
+      ysdk.on('game_api_pause', function () {
+        if (state.onPause) state.onPause();
+      });
+      ysdk.on('game_api_resume', function () {
+        if (state.onResume) state.onResume();
+      });
+    } catch (e) { /* старая версия SDK без этих событий */ }
+
+    /*
+     * Когда гость авторизуется, платформа сама показывает диалог выбора
+     * прогресса. После его закрытия объект игрока и данные надо
+     * перезапросить — выбор мог смениться на другой аккаунт.
+     */
+    try {
+      var events = ysdk.EVENTS || {};
+      if (events.ACCOUNT_SELECTION_DIALOG_CLOSED) {
+        ysdk.on(events.ACCOUNT_SELECTION_DIALOG_CLOSED, function () {
+          initPlayer().then(function () {
+            if (state.onAccountChanged) state.onAccountChanged();
+          });
         });
       }
-      if (ysdk.EVENT.GAME_API_RESUME) {
-        ysdk.on(ysdk.EVENT.GAME_API_RESUME, function () {
-          if (state.onResume) state.onResume();
-        });
-      }
-    } catch (e) { /* событий может не быть в текущей версии SDK */ }
+    } catch (e) { /* не критично */ }
   }
 
   /* Игра готова принимать ввод — обязательный вызов (п. 1.19.2). */
@@ -205,7 +261,7 @@
    * ---------------------------------------------------------------- */
   function saveLocal(data) {
     try {
-      root.localStorage.setItem(LS_KEY, JSON.stringify(data));
+      storage().setItem(LS_KEY, JSON.stringify(data));
       return true;
     } catch (e) {
       return false;   // приватный режим или переполнение — не беда
@@ -214,7 +270,7 @@
 
   function loadLocal() {
     try {
-      var raw = root.localStorage.getItem(LS_KEY);
+      var raw = storage().getItem(LS_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch (e) {
       return null;
@@ -443,28 +499,35 @@
     };
   }
 
+  /*
+   * Покупка НЕ консумируется автоматически. Порядок из документации:
+   * сначала выдать купленное и сохранить прогресс, и только потом гасить
+   * токен — после consumePurchase покупка исчезает безвозвратно.
+   *
+   * Гасить нужно только расходуемые товары. Постоянные (отключение
+   * рекламы, множитель навсегда) должны оставаться в getPurchases():
+   * именно оттуда они восстанавливаются на любом устройстве.
+   */
   function purchase(id) {
     if (!payments) return Promise.reject(new Error('no-payments'));
-    return payments.purchase({ id: id }).then(function (p) {
-      /* сразу консумируем: товар «выдан» и не висит в незакрытых */
-      return consumeToken(p && p.purchaseToken).then(function () { return p; });
+    return payments.purchase({ id: id });
+  }
+
+  function consume(token) {
+    if (!payments || !token || typeof payments.consumePurchase !== 'function') return Promise.resolve();
+    return payments.consumePurchase(token).catch(function () {
+      /* не удалось — попробуем при следующем запуске игры */
     });
   }
 
-  function consumeToken(token) {
-    if (!payments || !token || typeof payments.consumePurchase !== 'function') return Promise.resolve();
-    return payments.consumePurchase(token).catch(function () { /* повторим при следующем старте */ });
-  }
-
-  /* Возвращает id всех непогашенных покупок и гасит их. */
-  function consumeAll() {
+  /* Список покупок игрока в виде [{ id, token }]. */
+  function getPurchases() {
     if (!payments || typeof payments.getPurchases !== 'function') return Promise.resolve([]);
     return payments.getPurchases()
       .then(function (list) {
-        list = list || [];
-        var ids = list.map(function (p) { return p.productID || p.id; });
-        return Promise.all(list.map(function (p) { return consumeToken(p.purchaseToken); }))
-          .then(function () { return ids; });
+        return (list || []).map(function (p) {
+          return { id: p.productID || p.id, token: p.purchaseToken };
+        });
       })
       .catch(function () { return []; });
   }
@@ -472,15 +535,33 @@
   /* ---------------------------------------------------------------- *
    * Лидерборд и оценка игры
    * ---------------------------------------------------------------- */
+  var lastScoreAt = 0;
+
+  /*
+   * Запись результата доступна только авторизованным игрокам, поэтому
+   * сначала спрашиваем платформу. Лимит платформы — один вызов в секунду,
+   * свой предохранитель стоит с запасом.
+   */
   function submitScore(name, score) {
-    if (!leaderboards || typeof leaderboards.setLeaderboardScore !== 'function') return;
-    try {
-      var v = Math.floor(score);
-      if (!isFinite(v) || v <= 0) return;
-      /* лидерборд принимает целое; очень большие значения обрезаем */
-      if (v > 9e15) v = 9e15;
-      leaderboards.setLeaderboardScore(name, v);
-    } catch (e) { /* лидерборд может быть не заведён в Консоли */ }
+    if (!leaderboards) return;
+    var v = Math.floor(score);
+    if (!isFinite(v) || v <= 0) return;
+    if (v > 9e15) v = 9e15;               // не выходим за точность целых в JS
+
+    var now = Date.now();
+    if (now - lastScoreAt < 2000) return;
+    lastScoreAt = now;
+
+    methodAvailable('leaderboards.setScore').then(function (ok) {
+      if (!ok) return;                    // гость в таблицу не попадает
+      try {
+        if (typeof leaderboards.setScore === 'function') {
+          leaderboards.setScore(name, v);
+        } else if (typeof leaderboards.setLeaderboardScore === 'function') {
+          leaderboards.setLeaderboardScore(name, v);   // устаревший путь
+        }
+      } catch (e) { /* лидерборд может быть не заведён в Консоли */ }
+    });
   }
 
   /*
@@ -489,13 +570,22 @@
    * кнопкой объясняет, что даёт аккаунт. Никаких сторонних сервисов —
    * только Яндекс ID через SDK.
    */
-  function isGuest() {
-    if (!state.isYandex || !player || typeof player.getMode !== 'function') return false;
+  /*
+   * player.getMode() в документации помечен как устаревший и будет удалён,
+   * актуальная проверка — player.isAuthorized(). Старый путь оставлен
+   * запасным на случай более ранней версии SDK.
+   */
+  function isAuthorized() {
+    if (!player) return false;
     try {
-      return player.getMode() === 'lite';
-    } catch (e) {
-      return false;
-    }
+      if (typeof player.isAuthorized === 'function') return !!player.isAuthorized();
+      if (typeof player.getMode === 'function') return player.getMode() !== 'lite';
+    } catch (e) { /* считаем гостем */ }
+    return false;
+  }
+
+  function isGuest() {
+    return state.isYandex && !isAuthorized();
   }
 
   function requestAuth() {
@@ -513,11 +603,13 @@
    * лидерборд не заведён в Консоли — тогда UI просто ничего не рисует.
    */
   function loadLeaderboard(name, limit) {
-    if (!leaderboards || typeof leaderboards.getLeaderboardEntries !== 'function') {
-      return Promise.resolve(null);
-    }
-    return leaderboards.getLeaderboardEntries(name, {
-      quantityTop: limit || 10,
+    if (!leaderboards) return Promise.resolve(null);
+    var fn = leaderboards.getEntries || leaderboards.getLeaderboardEntries;
+    if (typeof fn !== 'function') return Promise.resolve(null);
+
+    /* quantityTop не больше 20, quantityAround — от 1 до 10 */
+    return fn.call(leaderboards, name, {
+      quantityTop: Math.min(20, limit || 10),
       includeUser: true,
       quantityAround: 2
     })
@@ -570,7 +662,8 @@
     catalog: catalog,
     priceOf: priceOf,
     purchase: purchase,
-    consumeAll: consumeAll,
+    consume: consume,
+    getPurchases: getPurchases,
     get paymentsReady() { return state.paymentsReady; },
     isGuest: isGuest,
     requestAuth: requestAuth,

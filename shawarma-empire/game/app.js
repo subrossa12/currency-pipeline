@@ -40,7 +40,8 @@
   function boot() {
     Platform.init({
       onPause: function () { adPause = true; Sound.suspend(); },
-      onResume: function () { adPause = false; Sound.resume(); catchUp(); }
+      onResume: function () { adPause = false; Sound.resume(); catchUp(); },
+      onAccountChanged: reloadAfterAccountChange
     })
       .then(function () {
         SE.I18N.setLang(Platform.lang);
@@ -169,6 +170,28 @@
 
     if (elapsed >= B.offline.minMs) showOffline(elapsed);
     else Economy.tick(state, elapsed);
+  }
+
+  /*
+   * Платформа сама показывает диалог выбора прогресса, когда гость входит
+   * в аккаунт. После его закрытия сохранение могло смениться — перечитываем
+   * и берём то, где заработано больше.
+   */
+  function reloadAfterAccountChange() {
+    if (!state) return;
+    Platform.load().then(function (saved) {
+      if (!saved || num(saved.lifetimeEarned) <= state.lifetimeEarned) {
+        save(true);            // в облаке пусто или старее — заливаем своё
+        return;
+      }
+      applySave(saved);
+      UI.rebuild();
+      if (pendingOffline > 0) {
+        showOffline(pendingOffline);
+        pendingOffline = 0;
+      }
+      save(true);
+    });
   }
 
   /* ---------------------------------------------------------------- *
@@ -375,23 +398,12 @@
         }
         /*
          * В облаке аккаунта уже может лежать более продвинутый прогресс
-         * с другого устройства — сначала смотрим туда и берём лучшее,
-         * и только потом пишем. Иначе вход затёр бы чужой прогресс
-         * прогрессом гостя (п. 1.13.3).
+         * с другого устройства — перечитываем и берём лучшее. Иначе вход
+         * затёр бы чужой прогресс прогрессом гостя (п. 1.13.3).
          */
-        Platform.load().then(function (saved) {
-          if (saved && num(saved.lifetimeEarned) > state.lifetimeEarned) {
-            applySave(saved);
-            UI.rebuild();
-            if (pendingOffline > 0) {
-              showOffline(pendingOffline);
-              pendingOffline = 0;
-            }
-          }
-          save(true);
-          Platform.submitScore(LEADERBOARD, state.lifetimeEarned);
-          if (done) done(true);
-        });
+        reloadAfterAccountChange();
+        Platform.submitScore(LEADERBOARD, state.lifetimeEarned);
+        if (done) done(true);
       });
     },
     shopProducts: shopProducts,
@@ -472,6 +484,8 @@
       if (Platform.paymentsReady) {
         UI.setShopVisible(true);
         UI.renderTabContent(true);
+        /* обязательная проверка необработанных покупок при запуске */
+        restorePurchases();
         root.clearInterval(timer);
       } else if (tries > 20) {
         root.clearInterval(timer);
@@ -479,18 +493,30 @@
     }, 500);
   }
 
-  function purchase(id, node) {
+  function findProduct(id) {
     var def = null;
     SE.SHOP.products.forEach(function (p) { if (p.id === id) def = p; });
+    return def;
+  }
+
+  /*
+   * Порядок важен: сначала выдаём купленное и сохраняем прогресс, и только
+   * потом гасим токен — после консумирования покупка исчезает навсегда.
+   * Постоянные товары не гасим вовсе: они остаются в getPurchases() и
+   * оттуда восстанавливаются на любом устройстве.
+   */
+  function purchase(id, node) {
+    var def = findProduct(id);
     if (!def) return;
 
     Platform.purchase(id)
-      .then(function () {
+      .then(function (p) {
         applyProduct(def);
+        save(true);
         Sound.reward();
         UI.toast(t('shop.thanks'));
-        save(true);
         UI.renderTabContent(true);
+        if (!def.permanent && p && p.purchaseToken) Platform.consume(p.purchaseToken);
       })
       .catch(function () {
         /* игрок отменил оплату — молчим, это нормальный сценарий */
@@ -510,15 +536,28 @@
     ownedProducts[def.effect] = true;
   }
 
+  /*
+   * Разбор покупок игрока. Вызывается при старте и по кнопке
+   * «Восстановить покупки»: постоянные товары возвращает в игру,
+   * расходуемые выдаёт и гасит (п. 1.13.1).
+   */
   function restorePurchases() {
-    Platform.consumeAll().then(function (ids) {
-      (ids || []).forEach(function (id) {
-        SE.SHOP.products.forEach(function (p) {
-          if (p.id === id && p.permanent) applyProduct(p);
-        });
+    return Platform.getPurchases().then(function (list) {
+      var toConsume = [];
+
+      (list || []).forEach(function (item) {
+        var def = findProduct(item.id);
+        if (!def) return;
+        applyProduct(def);
+        if (!def.permanent && item.token) toConsume.push(item.token);
       });
-      save(true);
-      UI.renderTabContent(true);
+
+      if (list && list.length) {
+        save(true);
+        UI.renderTabContent(true);
+      }
+      /* гасим только после того, как выданное сохранено */
+      toConsume.forEach(function (token) { Platform.consume(token); });
     });
   }
 

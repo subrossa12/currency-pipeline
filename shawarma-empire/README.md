@@ -128,29 +128,54 @@ height: min(100vh, 192vw);              /* узкое окно: упираемс
   Показатель < 1 намеренно гасит разгон: при линейном бонусе забеги
   на длинной дистанции схлопываются с 25 минут до пяти.
 
-## Что нужно проверить перед публикацией
+## Интеграция SDK
 
-Сайт `yandex.ru` (и зеркала вроде habr и vc.ru) закрыт сетевой политикой
-среды разработки — открыть официальные страницы требований и SDK из неё не
-получилось. Поэтому обёртка написана по известным сигнатурам SDK и защищена
-feature-detection: если метод называется иначе, игра не падает, а работает
-без этой функции. Перед сдачей сверь с
-https://yandex.ru/dev/games/doc/ru/sdk/sdk-about эти места в
-`game/platform/platform.js`:
+Все вызовы — в `game/platform/platform.js`, сверены с документацией SDK.
+Каждый защищён feature-detection и try/catch: если метод недоступен, игра
+не падает, а работает без этой функции.
 
-| Что | Строка вызова |
+| Что | Вызов |
 |---|---|
+| Подключение | `<script src="/sdk.js">` — относительный путь, как требуется для игр, загружаемых архивом |
 | Инициализация | `YaGames.init()` |
 | Готовность | `ysdk.features.LoadingAPI.ready()` |
 | Геймплей | `ysdk.features.GameplayAPI.start() / .stop()` |
-| Сохранения | `ysdk.getPlayer({ scopes: false })`, `player.setData(obj, true)`, `player.getData([key])` |
+| Пауза от платформы | `ysdk.on('game_api_pause' \| 'game_api_resume', cb)` |
+| Смена аккаунта | `ysdk.on(ysdk.EVENTS.ACCOUNT_SELECTION_DIALOG_CLOSED, cb)` |
+| Игрок | `ysdk.getPlayer()`, `player.isAuthorized()`, `player.setData(obj, true)`, `player.getData([key])` |
+| Авторизация | `ysdk.auth.openAuthDialog()` |
+| Хранилище | `ysdk.getStorage()` — устойчивый аналог localStorage |
 | Rewarded | `ysdk.adv.showRewardedVideo({ callbacks: { onOpen, onRewarded, onClose, onError } })` |
-| Interstitial | `ysdk.adv.showFullscreenAdv({ callbacks: { onClose(wasShown), onError } })` |
-| Покупки | `ysdk.getPayments({ signed: false })`, `getCatalog()`, `purchase({ id })`, `getPurchases()`, `consumePurchase(token)` |
-| Лидерборд | `ysdk.getLeaderboards()`, `setLeaderboardScore(name, score)`, `getLeaderboardEntries(name, { quantityTop, includeUser, quantityAround })` |
+| Interstitial | `ysdk.adv.showFullscreenAdv({ callbacks: { onOpen, onClose(wasShown), onError } })` |
+| Покупки | `ysdk.getPayments()`, `getCatalog()`, `purchase({ id })`, `getPurchases()`, `consumePurchase(token)` |
+| Лидерборд | `ysdk.leaderboards.setScore(name, score)`, `getEntries(name, { quantityTop, includeUser, quantityAround })` |
+| Проверка метода | `ysdk.isAvailableMethod('leaderboards.setScore')` |
 | Оценка | `ysdk.feedback.canReview()`, `requestReview()` |
 | Язык | `ysdk.environment.i18n.lang` |
 | Время | `ysdk.serverTime()` |
+
+Четыре места, где легко ошибиться, и как здесь сделано:
+
+1. **События паузы — строки**, а не значения из `ysdk.EVENTS` (там только
+   `EXIT`, `HISTORY_BACK` и диалог выбора аккаунта). Без подписки на
+   `game_api_pause` игра не узнает о полноэкранной рекламе, которую
+   платформа показывает на старте сама, — у неё нет колбэков.
+2. **Постоянные покупки не консумируются.** `consumePurchase()` удаляет
+   покупку безвозвратно; отключение рекламы и множитель навсегда должны
+   оставаться в `getPurchases()` — оттуда они и восстанавливаются на
+   другом устройстве. Гасится только расходуемый стартовый набор.
+   Флаг — `permanent` в `data/shop.js`.
+3. **`player.getMode()` устарел** — авторизация проверяется через
+   `player.isAuthorized()`.
+4. **Лидерборд — `ysdk.leaderboards`**, инициализация через
+   `ysdk.getLeaderboards()` устарела. Запись результата доступна только
+   авторизованным, поэтому перед ней спрашиваем `isAvailableMethod()`.
+
+### Как проверить подключение
+
+Открой игру с debug-панелью (в Консоли кнопка **Открыть с debug-панелью**
+или параметр `debug-mode=16` в адресе) и посмотри индикатор лоадера в левом
+нижнем углу: `IT` — SDK подключён верно, `IF` — используется старый лоадер.
 
 Ещё две вещи, которые нужно завести в Консоли:
 
