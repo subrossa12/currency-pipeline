@@ -1,0 +1,554 @@
+/*
+ * app.js — связывает экономику, UI и платформу.
+ * Здесь живут: игровой цикл, сохранения, офлайн-доход, реклама, покупки.
+ */
+(function (root) {
+  'use strict';
+
+  var SE = root.SE;
+  var doc = root.document;
+  var Economy = SE.Economy;
+  var Platform = SE.Platform;
+  var Sound = SE.Sound;
+  var UI = SE.UI;
+  var t = SE.I18N.t;
+  var F = SE.Format;
+  var B = SE.BALANCE;
+
+  var LEADERBOARD = 'total';
+
+  var state = null;
+  var lastFrame = 0;
+  /*
+   * stateTime — серверное время, которому соответствует текущее состояние.
+   * Растёт вместе с симуляцией и пересинхронизируется при возврате в игру.
+   * Именно от него считается офлайн-доход, поэтому обычный автосейв в
+   * свёрнутой вкладке его не двигает и время «в отсутствии» не теряется.
+   */
+  var stateTime = 0;
+  var pendingOffline = 0;
+  var running = false;
+  var paused = false;          // ручная пауза игрока
+  var hidden = false;          // вкладка свёрнута
+  var adPause = false;         // показывается реклама
+  var sessionReviewAsked = false;
+  var ownedProducts = {};
+
+  /* ---------------------------------------------------------------- *
+   * Старт
+   * ---------------------------------------------------------------- */
+  function boot() {
+    Platform.init({
+      onPause: function () { adPause = true; Sound.suspend(); },
+      onResume: function () { adPause = false; Sound.resume(); catchUp(); }
+    })
+      .then(function () {
+        SE.I18N.setLang(Platform.lang);
+        F.setLang(SE.I18N.getLang());
+        return Platform.load();
+      })
+      .then(function (saved) {
+        applySave(saved);
+        startGame();
+      })
+      .catch(function () {
+        /* даже при полном отказе платформы игра должна запуститься */
+        applySave(null);
+        startGame();
+      });
+  }
+
+  function applySave(saved) {
+    state = Economy.migrate(saved);
+    state.flags = state.flags || {};
+    state.flags.sessions = (state.flags.sessions || 0) + 1;
+
+    /* язык из сейва имеет приоритет над языком платформы: игрок его выбрал сам */
+    if (state.flags.lang && SE.I18N.has(state.flags.lang)) {
+      SE.I18N.setLang(state.flags.lang);
+      F.setLang(state.flags.lang);
+    }
+    if (state.flags.muted) Sound.setMuted(true);
+
+    /* восстанавливаем купленные товары */
+    ownedProducts = {};
+    Object.keys(state.purchases).forEach(function (k) {
+      if (state.purchases[k]) ownedProducts[k] = true;
+    });
+
+    var now = Platform.serverTimeMs();
+    var prev = saved && typeof saved.stateTime === 'number' ? saved.stateTime
+      : (saved && typeof saved.savedAt === 'number' ? saved.savedAt : 0);
+    stateTime = now;
+    if (prev > 0 && now > prev) pendingOffline = now - prev;
+  }
+
+  function startGame() {
+    UI.init({
+      getState: function () { return state; },
+      actions: actions
+    });
+    UI.setShopVisible(false);
+    UI.hideLoader();
+
+    bindLifecycle();
+    running = true;
+    lastFrame = root.performance ? root.performance.now() : Date.now();
+    root.requestAnimationFrame(frame);
+
+    /* игрок реально может играть — обязательный вызов (п. 1.19.2) */
+    Platform.ready();
+    Platform.gameplayStart();
+
+    if (pendingOffline > 0) showOffline(pendingOffline);
+    pendingOffline = 0;
+
+    maybeShowShop();
+    scheduleHints();
+    save();
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Игровой цикл
+   * ---------------------------------------------------------------- */
+  function frame(now) {
+    if (!running) return;
+    root.requestAnimationFrame(frame);
+
+    var dt = now - lastFrame;
+    lastFrame = now;
+    if (dt < 0) dt = 0;
+
+    /*
+     * Кадры могут не приходить и без visibilitychange — например, окно
+     * перекрыли другим. Большой разрыв закрываем по серверному времени,
+     * а не считаем как обычный такт.
+     */
+    if (dt > 2000) {
+      if (!isFrozen()) catchUp();
+      UI.render(now);
+      return;
+    }
+
+    if (!isFrozen()) {
+      var res = Economy.tick(state, dt);
+      stateTime += dt;
+      if (res.earned > 0) onEarned(res);
+    }
+    UI.render(now);
+  }
+
+  function isFrozen() {
+    return paused || hidden || adPause;
+  }
+
+  function onEarned(res) {
+    /* всплывающие цифры только на активной вкладке и только для тапов */
+    res.completed.forEach(function (c) {
+      var biz = Economy.getBusiness(state, c.id);
+      if (!biz || biz.hasManager) return;
+      var card = UI.cardOf(c.id);
+      if (card) {
+        UI.floatText(card.tapBtn, '+' + F.cash(c.gain), 'float--coin');
+        Sound.coin();
+      }
+    });
+  }
+
+  /* Догоняет время, пропущенное на паузе/рекламе/в свёрнутой вкладке. */
+  function catchUp() {
+    var now = Platform.serverTimeMs();
+    var elapsed = now - stateTime;
+    stateTime = now;
+    lastFrame = root.performance ? root.performance.now() : Date.now();
+    if (elapsed <= 0) return;
+
+    if (elapsed >= B.offline.minMs) showOffline(elapsed);
+    else Economy.tick(state, elapsed);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Офлайн-доход
+   * ---------------------------------------------------------------- */
+  function showOffline(elapsedMs) {
+    var res = Economy.offlineEarnings(state, elapsedMs);
+    if (res.amount <= 0) return;
+
+    var body = [
+      makeText(t('offline.body', { time: F.duration(res.ms) })),
+      makeBig('+' + F.cash(res.amount))
+    ];
+
+    if (res.capped) body.push(makeNote(t('offline.capped', { cap: F.duration(res.cap) })));
+
+    var buttons = [{
+      text: t('offline.claim'), cls: 'btn--primary', action: function () {
+        UI.closeModal();
+        Economy.applyOffline(state, res.amount);
+        Sound.reward();
+        save(true);
+      }
+    }];
+
+    if (adsAvailable()) {
+      buttons.unshift({
+        text: t('offline.claimX2'), cls: 'btn--ad', icon: '🎬', action: function () {
+          UI.closeModal();
+          Platform.showRewarded({
+            onRewarded: function () {
+              Economy.applyOffline(state, res.amount * B.ads.offline.mult);
+              Sound.reward();
+              UI.toast(t('ads.rewarded'));
+              save(true);
+            },
+            onClose: function (rewarded) {
+              if (!rewarded) {
+                /* ролик закрыли — базовую награду всё равно отдаём */
+                Economy.applyOffline(state, res.amount);
+                save(true);
+              }
+            },
+            onError: function () {
+              Economy.applyOffline(state, res.amount);
+              UI.toast(t('ads.failed'));
+              save(true);
+            }
+          });
+        }
+      });
+    }
+
+    UI.showModal({ title: '🌙 ' + t('offline.title'), body: body, buttons: buttons });
+  }
+
+  function makeText(s) {
+    var p = doc.createElement('p');
+    p.className = 'modal__text';
+    p.textContent = s;
+    return p;
+  }
+
+  function makeBig(s) {
+    var p = doc.createElement('p');
+    p.className = 'modal__big';
+    p.textContent = s;
+    return p;
+  }
+
+  function makeNote(s) {
+    var p = doc.createElement('p');
+    p.className = 'note';
+    p.textContent = s;
+    return p;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Действия игрока
+   * ---------------------------------------------------------------- */
+  var actions = {
+    tap: function (id, node) {
+      Sound.unlock();
+      if (Economy.tap(state, id)) {
+        Sound.tap();
+        UI.pulse(node);
+      }
+    },
+
+    buyLevels: function (id, node) {
+      var biz = Economy.getBusiness(state, id);
+      var count = biz.level > 0 ? Economy.buyCount(state, biz) : 1;
+      var res = Economy.buyLevels(state, id, count);
+      if (!res) { Sound.denied(); return; }
+
+      Sound.buy();
+      UI.pulse(node);
+      if (res.unlockedNew) onBusinessUnlocked(id);
+      save();
+    },
+
+    buyManager: function (id, node) {
+      if (!Economy.buyManager(state, id)) { Sound.denied(); return; }
+      Sound.buy();
+      UI.pulse(node);
+      UI.toast(t('card.managerOwned') + ': ' + t('biz.' + id));
+      save();
+    },
+
+    buyUpgrade: function (id, node) {
+      if (!Economy.buyUpgrade(state, id)) { Sound.denied(); return; }
+      Sound.buy();
+      UI.pulse(node);
+      save();
+    },
+
+    setBuyMode: function (mode) {
+      state.buyMode = mode;
+      save();
+    },
+
+    watchAd: function (key, done) {
+      if (!adsAvailable()) return;
+      Platform.showRewarded({
+        onRewarded: function () { grantAdReward(key); },
+        onClose: function () { if (done) done(); },
+        onError: function () { UI.toast(t('ads.failed')); if (done) done(); }
+      });
+    },
+
+    doPrestige: function () {
+      var res = Economy.doPrestige(state);
+      if (!res) return;
+
+      Sound.prestige();
+      Platform.submitScore(LEADERBOARD, state.lifetimeEarned);
+      save(true);
+      UI.rebuild();
+      UI.setTab('biz');
+      UI.toast(t('prestige.done', { n: res.stars }));
+
+      /* логическая пауза — уместное место для полноэкранной рекламы */
+      Platform.showInterstitial({
+        noAds: !!state.purchases.noAds,
+        onDone: function () { askReviewOnce(); }
+      });
+    },
+
+    toggleSound: function () {
+      Sound.setMuted(!Sound.isMuted());
+      state.flags.muted = Sound.isMuted();
+      save();
+    },
+
+    pause: function () {
+      paused = true;
+      Sound.suspend();
+      Platform.gameplayStop();
+      Platform.flush();
+      UI.openPause(function () {
+        paused = false;
+        Sound.resume();
+        Platform.gameplayStart();
+        catchUp();
+      });
+    },
+
+    setLang: function (lang) {
+      SE.I18N.setLang(lang);
+      F.setLang(lang);
+      state.flags.lang = lang;
+      UI.rebuild();
+      save();
+    },
+
+    onTab: function () { /* зарезервировано под аналитику */ },
+
+    adsAvailable: adsAvailable,
+    shopProducts: shopProducts,
+    purchase: purchase,
+    restorePurchases: restorePurchases
+  };
+
+  function grantAdReward(key) {
+    if (key === 'speed') {
+      Economy.grantSpeedBoost(state);
+      UI.toast('⚡ ' + t('ads.speed'));
+    } else if (key === 'cash') {
+      var amount = Economy.grantInstantCash(state);
+      UI.toast('💰 +' + F.cash(amount));
+    } else if (key === 'discount') {
+      Economy.grantDiscount(state);
+      UI.toast('🏷️ ' + t('ads.discount'));
+    } else if (key === 'prestige') {
+      Economy.grantPrestigeBonus(state);
+      UI.toast('⭐ ' + t('prestige.adBonusActive'));
+    }
+    Sound.reward();
+    save(true);
+  }
+
+  function onBusinessUnlocked(id) {
+    Sound.unlockBiz();
+    UI.toast(t('newBiz', { name: t('biz.' + id) }));
+    /* вторая логическая пауза для interstitial */
+    Platform.showInterstitial({ noAds: !!state.purchases.noAds });
+  }
+
+  /*
+   * Rewarded остаётся доступным даже после покупки «убрать рекламу»:
+   * это бонус по желанию, а не навязанный показ. Локально (без SDK)
+   * заглушка выдаёт награду сразу — чтобы можно было гонять механику.
+   */
+  function adsAvailable() {
+    return Platform.rewardedAvailable();
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Магазин
+   * ---------------------------------------------------------------- */
+  function shopProducts() {
+    if (!Platform.paymentsReady) return [];
+    var session = state.flags.sessions || 1;
+    return SE.SHOP.products.filter(function (p) {
+      if (p.showFromSession && session < p.showFromSession) return false;
+      if (p.oncePerAccount && state.purchases[p.effect]) return false;
+      return true;
+    }).map(function (p) {
+      var price = Platform.priceOf(p.id);
+      return {
+        id: p.id, icon: p.icon, titleKey: p.titleKey, descKey: p.descKey,
+        price: price ? price.label : '',
+        owned: !!(p.permanent && state.purchases[p.effect])
+      };
+    });
+  }
+
+  function maybeShowShop() {
+    /* вкладка появляется, только когда каталог реально пришёл из SDK */
+    var tries = 0;
+    var timer = root.setInterval(function () {
+      tries++;
+      if (Platform.paymentsReady) {
+        UI.setShopVisible(true);
+        UI.renderTabContent(true);
+        root.clearInterval(timer);
+      } else if (tries > 20) {
+        root.clearInterval(timer);
+      }
+    }, 500);
+  }
+
+  function purchase(id, node) {
+    var def = null;
+    SE.SHOP.products.forEach(function (p) { if (p.id === id) def = p; });
+    if (!def) return;
+
+    Platform.purchase(id)
+      .then(function () {
+        applyProduct(def);
+        Sound.reward();
+        UI.toast(t('shop.thanks'));
+        save(true);
+        UI.renderTabContent(true);
+      })
+      .catch(function () {
+        /* игрок отменил оплату — молчим, это нормальный сценарий */
+        if (node) node.blur();
+      });
+  }
+
+  function applyProduct(def) {
+    if (def.effect === 'starterPack') {
+      var amount = Math.max(def.grantMin, Economy.incomePerSecond(state) * def.grantSeconds);
+      Economy.addMoney(state, amount);
+      state.boosts.speedRemainMs = Math.max(state.boosts.speedRemainMs, def.boostMs);
+      state.purchases.starterPack = true;
+    } else {
+      state.purchases[def.effect] = true;
+    }
+    ownedProducts[def.effect] = true;
+  }
+
+  function restorePurchases() {
+    Platform.consumeAll().then(function (ids) {
+      (ids || []).forEach(function (id) {
+        SE.SHOP.products.forEach(function (p) {
+          if (p.id === id && p.permanent) applyProduct(p);
+        });
+      });
+      save(true);
+      UI.renderTabContent(true);
+    });
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Оценка игры — только после позитивного события, один раз за сессию
+   * ---------------------------------------------------------------- */
+  function askReviewOnce() {
+    if (sessionReviewAsked) return;
+    if (state.prestiges < 1) return;
+    sessionReviewAsked = true;
+
+    Platform.canReview().then(function (can) {
+      if (!can) return;
+      UI.showModal({
+        title: '⭐',
+        body: [makeText(t('review.ask'))],
+        buttons: [
+          { text: t('review.no'), cls: 'btn--ghost', action: UI.closeModal },
+          {
+            text: t('review.yes'), cls: 'btn--primary', action: function () {
+              UI.closeModal();
+              Platform.requestReview();
+            }
+          }
+        ]
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Подсказки новичку
+   * ---------------------------------------------------------------- */
+  function scheduleHints() {
+    if (state.taps === 0 && state.lifetimeEarned === 0) {
+      root.setTimeout(function () {
+        if (state.taps === 0) UI.toast(t('tut.tap'));
+      }, B.tutorial.tapHintMs);
+    }
+    var hintTimer = root.setInterval(function () {
+      if (!state.businesses[0]) return root.clearInterval(hintTimer);
+      var first = state.businesses[0];
+      if (!first.hasManager && state.money >= B.tutorial.managerHintMoney && !state.flags.hintManager) {
+        state.flags.hintManager = true;
+        UI.toast(t('tut.manager'));
+        root.clearInterval(hintTimer);
+      }
+      if (first.hasManager) root.clearInterval(hintTimer);
+    }, 3000);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Сохранение
+   * ---------------------------------------------------------------- */
+  function save(immediate) {
+    if (!state) return;
+    state.savedAt = Platform.serverTimeMs();
+    state.stateTime = stateTime;
+    Platform.save(state, !!immediate);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Жизненный цикл вкладки
+   * ---------------------------------------------------------------- */
+  function bindLifecycle() {
+    doc.addEventListener('visibilitychange', function () {
+      if (doc.hidden) {
+        hidden = true;
+        Sound.suspend();
+        Platform.gameplayStop();
+        save(true);                 // обязательный флаш (п. 1.9)
+        Platform.submitScore(LEADERBOARD, state.lifetimeEarned);
+      } else {
+        hidden = false;
+        if (!paused) {
+          Sound.resume();
+          Platform.gameplayStart();
+        }
+        catchUp();
+      }
+    });
+
+    root.addEventListener('pagehide', function () { save(true); });
+    root.addEventListener('blur', function () { Platform.flush(); });
+
+    /* периодический автосейв — страховка от закрытия без событий */
+    root.setInterval(function () { save(); }, 15000);
+  }
+
+  /* ---------------------------------------------------------------- */
+  if (doc.readyState === 'loading') {
+    doc.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
