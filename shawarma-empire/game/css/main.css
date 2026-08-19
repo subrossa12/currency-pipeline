@@ -270,8 +270,8 @@ button {
 .nextup {
   flex: 0 0 auto;
   min-height: 56px;
-  max-height: 200px;
-  margin-top: 4px;
+  max-height: 240px;
+  margin-top: 6px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px dashed rgba(255, 200, 150, 0.2);
@@ -310,7 +310,9 @@ button {
   box-shadow: var(--shadow);
   flex: 1 1 0;
   min-height: 66px;
-  max-height: 104px;
+  /* верхняя граница нужна, чтобы две карточки в начале игры не
+     растянулись во весь экран; при девяти она всё равно не достигается */
+  max-height: 120px;
 }
 
 .card.is-new {
@@ -434,12 +436,21 @@ button {
   will-change: transform;
 }
 
+/*
+ * Полоса бывает узкой (маленький экран, длинное название), поэтому текст
+ * укорачивается многоточием, а не режется посередине символа.
+ * Многоточие работает только на блочном элементе, флексом его не сделать,
+ * — отсюда центрирование через transform, а не align-items.
+ */
 .card__bartext {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: block;
+  text-align: center;
+  line-height: 1.1;
   font-size: 11px;
   font-weight: 700;
   color: #fff;
@@ -447,6 +458,7 @@ button {
   padding: 0 6px;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .card__name { font-size: 14px; }
